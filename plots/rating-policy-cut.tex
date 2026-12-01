@@ -1,0 +1,32 @@
+\documentclass[border=5pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+\begin{tikzpicture}
+\begin{axis}[
+    title={Rating policies on Italy with two-hop enabled ($k_{filter}=8$)},
+    xlabel={Partition blocks}, ylabel={Mean cut improvement (\%)},
+    ybar, xtick=data, enlarge x limits=0.4, ymajorgrids,
+    legend pos=outer north east
+]
+%% MULTIPLOT(rating_policy) WITH policies AS (
+%%   SELECT experiment_name, region_filter_commit, mt_kahypar_commit, region_filter_options,
+%%          json_remove(mt_kahypar_options, '$.c_rating_edge_metadata') AS other_options,
+%%          seed, k, rating_policy, MAX(cut) AS cut
+%%   FROM runs
+%%   WHERE graph_id = 'italy.osm.graph' AND region_filter_k = 8
+%%     AND lower(coarsening_use_two_hop) IN ('1','true')
+%%   GROUP BY experiment_name, region_filter_commit, mt_kahypar_commit, region_filter_options,
+%%            other_options, seed, k, rating_policy
+%%   HAVING COUNT(*) = 1 AND COUNT(cut) = 1
+%% )
+%% SELECT p.k AS x, AVG(100.0 * (b.cut - p.cut) / b.cut) AS y, p.rating_policy AS rating_policy
+%% FROM policies p JOIN policies b
+%% USING (experiment_name, region_filter_commit, mt_kahypar_commit, region_filter_options, other_options, seed, k)
+%% WHERE b.rating_policy = 'ignore' AND b.cut > 0 AND p.rating_policy <> 'ignore'
+%% GROUP BY p.rating_policy, p.k ORDER BY p.rating_policy, p.k
+% Include the zero baseline even when every measured improvement has the same sign.
+\addplot[only marks, mark=none, forget plot] coordinates {(8,0)};
+\end{axis}
+\end{tikzpicture}
+\end{document}

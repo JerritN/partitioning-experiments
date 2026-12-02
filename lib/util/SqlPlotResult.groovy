@@ -1,6 +1,10 @@
 package util
 
 class SqlPlotResult {
+    static String sortedJson(Map fields) {
+        groovy.json.JsonOutput.toJson(new TreeMap(fields))
+    }
+
     /** Add named fields to a single sqlplot-tools RESULT record. */
     static String withFields(String record, Map fields) {
         def lines = record.readLines()

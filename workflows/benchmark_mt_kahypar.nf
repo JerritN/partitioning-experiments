@@ -1,4 +1,3 @@
-include { resolveGraphInput; readToolOptions; sortedJson } from '../subworkflows/benchmark_inputs.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { IMPORT_SQLPLOT_RESULTS } from '../modules/import_sqlplot_results.nf'
@@ -19,19 +18,23 @@ workflow {
     plan.verifyStageSequence(['metis_graph', 'mt_kahypar'])
     def (graphStage, partitionStage) = plan.stages
     def graphDir = file(params.graph_dir)
-    def graphs = graphStage.runs.collectEntries { run ->
-        [(run.key): resolveGraphInput(run, graphDir, graphStage.id)]
+    graphStage.checkInputs(required: [path: String])
+    partitionStage.checkInputs(optional: [options: Map])
+    def graphs = channel.fromList(graphStage.runs).map { run ->
+        def name = run.inputs.path
+        def path = graphDir.resolve(name).normalize()
+        assert name.trim() && path.isFile() : "Missing graph for ${run.choices}: ${path}"
+        tuple(run.key, [id: name, file: path])
     }
 
     BUILD_PARTITIONING_TOOLS(params.repository, params.build_threads, [
         mt_kahypar: params.mt_kahypar + [revision: params.mt_kahypar_revision]
     ])
-    def requests = channel.fromList(partitionStage.runs).map { run ->
-        def graph = graphs[run.parentKey]
-        def options = [file_format: 'metis'] + readToolOptions(run, partitionStage.id)
+    def requests = partitionStage.withParentOutput(graphs).map { run, graph ->
+        def options = [file_format: 'metis'] + run.inputs.getOrDefault('options', [:])
         assert options.file_format == 'metis' : 'Expected a METIS graph'
         def fields = [experiment_name: plan.name, graph_id: graph.id,
-                      dimension_choices: sortedJson(run.choices), mt_kahypar_options: sortedJson(options)]
+                      dimension_choices: util.SqlPlotResult.sortedJson(run.choices), mt_kahypar_options: util.SqlPlotResult.sortedJson(options)]
         tuple(run.key, graph.file, options, fields)
     }.combine(BUILD_PARTITIONING_TOOLS.out.mt_kahypar)
 

@@ -64,3 +64,9 @@ Use `workflows/benchmark_mt_kahypar.nf` for a `metis_graph → mt_kahypar` exper
 ```bash
 nextflow run workflows/benchmark_mt_kahypar.nf --experiment plain-italy.yaml --mt_kahypar_revision "$REFERENCE_SHA" -output-dir results/plain
 ```
+
+## Connecting planned stages in a workflow
+
+Declare the input shape once per stage, for example `graphStage.checkInputs(required: [path: String])` or `partitionStage.checkInputs(optional: [options: Map])`. These checks apply to every resolved run. The workflow supplies defaults and reads the fields through `run.inputs`.
+
+Pass a channel of `(parentKey, payload)` pairs to `partitionStage.withParentOutput(filteredGraphs)`. Its output is a channel of `(plannedChildRun, payload)` pairs. Each child receives its parent's output once, including when several partition seeds share one filter run. Form the process request in the following `.map` using the child's opaque key. For a compound upstream key use `partitionStage.withParentOutput(filteredGraphs) { key -> key.run }`. Missing required parents and duplicate outputs are errors. An unused parent may emit an output.

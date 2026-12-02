@@ -59,4 +59,8 @@ Each planned stage has `tool`, `id` (defaults to the tool name), and `runs`. Eac
 
 ## Plain Mt-KaHyPar benchmarks
 
-Use `workflows/benchmark_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and writes `runs.sqlite` with its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml) and [cross-revision comparison instructions](../comparisons/README.md).
+Use `workflows/benchmark_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and writes `runs.sqlite` with its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml).
+
+```bash
+nextflow run workflows/benchmark_mt_kahypar.nf --experiment plain-italy.yaml --mt_kahypar_revision "$REFERENCE_SHA" -output-dir results/plain
+```

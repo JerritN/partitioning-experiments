@@ -1,3 +1,4 @@
+include { resolveGraphInput; readToolOptions; sortedJson } from '../subworkflows/benchmark_inputs.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { BENCHMARK_PARTITIONS } from '../subworkflows/benchmark_partitions.nf'
 
@@ -11,33 +12,11 @@ params {
     mt_kahypar_revision: String
 }
 
-def resolveGraphInput(run, graphDir, stageLabel) {
-    def where = "${stageLabel}.inputs for ${run.choices}"
-    util.Assertions.assertOnlyKeys(run.inputs, ['path'], where)
-    def name = run.inputs.path
-    util.Assertions.assertThat(name instanceof String && name.trim(), "Expected a nonempty graph path at ${where}")
-    def path = graphDir.resolve(name).normalize()
-    util.Assertions.assertThat(path.isFile(), "Missing graph at ${where}: ${path}")
-    return [id: name, file: path]
-}
-
-def readToolOptions(run, stageLabel) {
-    def where = "${stageLabel}.inputs for ${run.choices}"
-    util.Assertions.assertOnlyKeys(run.inputs, ['options'], where)
-    def options = run.inputs.getOrDefault('options', [:])
-    util.Assertions.assertThat(options instanceof Map, "Expected an options map at ${where}")
-    return options
-}
-
 def preparePartitionerOptions(run, stageLabel) {
     def defaults = [file_format: 'metis', edge_metadata_type: 'natural_edge', c_rating_edge_metadata: 'ignore']
     def options = defaults + readToolOptions(run, stageLabel)
     util.Assertions.assertThat(options.file_format == 'metis' && options.edge_metadata_type == 'natural_edge', "${stageLabel} receives a METIS graph and natural-edge metadata for ${run.choices}")
     return options
-}
-
-def sortedJson(fields) {
-    groovy.json.JsonOutput.toJson(new TreeMap(fields))
 }
 
 workflow {

@@ -35,15 +35,15 @@ workflow {
         tuple(run.key, graph.file, options, fields)
     }.combine(BUILD_PARTITIONING_TOOLS.out.mt_kahypar)
 
-    MT_KAHYPAR(requests.map { key, graph, options, fields, commit, binary ->
+    MT_KAHYPAR(requests.map { key, graph, options, _fields, _commit, binary ->
         tuple(key, binary, graph, [], [], options)
     })
-    def metadata = requests.map { key, graph, options, fields, commit, binary ->
+    def metadata = requests.map { key, _graph, _options, fields, commit, _binary ->
         tuple(key, fields + [mt_kahypar_commit: commit])
     }
     def records = MT_KAHYPAR.out.result
         .join(metadata, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, result, fields -> util.SqlPlotResult.withFields(result.text, fields) }
+        .map { _key, result, fields -> util.SqlPlotResult.withFields(result.text, fields) }
         .collectFile(name: 'runs.result', newLine: true, sort: true)
     IMPORT_SQLPLOT_RESULTS(records, 'runs')
 

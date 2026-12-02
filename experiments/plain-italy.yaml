@@ -1,0 +1,16 @@
+name: plain-italy
+dimensions:
+  blocks: [8, 12, 16, 20, 24, 28, 32, 40, 48, 64]
+  partition_seed: [1, 2, 3]
+stages:
+  - tool: metis_graph
+    inputs: {path: italy.osm.graph}
+  - tool: mt_kahypar
+    inputs:
+      options:
+        blocks: "${blocks}"
+        seed: "${partition_seed}"
+        threads: 1
+        epsilon: 0.03
+        objective: cut
+        preset_type: default

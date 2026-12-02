@@ -3,8 +3,8 @@
 Pass a standalone YAML document with `--experiment`. Machine settings such as graph directories, compiler settings and tool revisions still come from Nextflow configuration or command-line flags. From the repository root, with the same machine configuration and SQLite-enabled sqlplot-tools as the CLI benchmark, run the [Luxembourg example](luxembourg-rating-policies.yaml):
 
 ```bash
-nextflow run workflows/experiment_region_filter_integration.nf \
-  --experiment experiments/luxembourg-rating-policies.yaml \
+nextflow run workflows/region_filter_integration.nf \
+  --experiment luxembourg-rating-policies.yaml \
   --graph_dir "$HOME/data" \
   -output-dir results/luxembourg-rating-policies
 ```
@@ -56,3 +56,7 @@ plan.verifyStageSequence(['metis_graph', 'region_filter', 'mt_kahypar'])
 `ExperimentPlanner` expands that definition into an `Experiment` with a name and ordered `stages`. Each `PlannedStage` contains `PlannedRun` objects. Planning works entirely in memory. The workflow validates the supported stage sequence and adapts each run’s inputs to process requests.
 
 Each planned stage has `tool`, `id` (defaults to the tool name), and `runs`. Each run contains resolved `inputs`, inherited and newly bound choice labels in `choices`, an opaque `key`, and the immediate predecessor's `parentKey` (null for the first stage). Pass keys directly to Nextflow tuples and use them for equality and joins. Read dimension labels from the run’s `choices` field. Each upstream run appears once even when several children share it. The executing workflow connects named inputs and resolves graph paths before launching tools.
+
+## Plain Mt-KaHyPar benchmarks
+
+Use `workflows/benchmark_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and writes `runs.sqlite` with its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml) and [cross-revision comparison instructions](../comparisons/README.md).

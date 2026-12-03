@@ -1,0 +1,21 @@
+\documentclass[border=5pt]{standalone}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\begin{document}
+% SQL ATTACH DATABASE 'baseline.sqlite' AS baseline
+% SQL ATTACH DATABASE 'guided.sqlite' AS guided
+\begin{tikzpicture}
+\begin{axis}[xlabel={Region Filter $k$}, ylabel={Mean cut improvement (\%)},
+    xtick=data, ymajorgrids, legend pos=outer north east]
+%% MULTIPLOT(blocks) SELECT f.region_filter_k AS x, g.k AS blocks,
+%%   AVG(100.0 * (b.cut - g.cut) / NULLIF(b.cut, 0)) AS y
+%% FROM guided.partition_runs AS g JOIN baseline.partition_runs AS b
+%%   USING (graph_id, k, seed, epsilon, objective, num_threads)
+%% JOIN guided.filter_runs AS f ON f.filter_run_id = g.filter_run_id
+%% WHERE g.graph_id = 'italy.osm.graph'
+%%   AND g.rating_policy = 'natural_edge_contribute_zero'
+%%   AND json_extract(b.mt_kahypar_options, '$.preset_type') = json_extract(g.mt_kahypar_options, '$.preset_type')
+%% GROUP BY f.region_filter_k, g.k ORDER BY blocks, x
+\end{axis}
+\end{tikzpicture}
+\end{document}

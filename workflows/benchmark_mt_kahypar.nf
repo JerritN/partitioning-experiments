@@ -1,6 +1,6 @@
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
-include { IMPORT_SQLPLOT_RESULTS } from '../modules/import_sqlplot_results.nf'
+include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
 
 params {
     experiment: String
@@ -41,21 +41,26 @@ workflow {
     MT_KAHYPAR(requests.map { key, graph, options, _fields, _commit, binary ->
         tuple(key, binary, graph, [], [], options)
     })
+    def partitionIds = partitionStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
     def metadata = requests.map { key, _graph, _options, fields, commit, _binary ->
-        tuple(key, fields + [mt_kahypar_commit: commit])
+        tuple(key, fields + [mt_kahypar_commit: commit, partition_run_id: partitionIds[key],
+                             filter_run_id: null, natural_edges_cut: null])
     }
     def records = MT_KAHYPAR.out.result
         .join(metadata, failOnDuplicate: true, failOnMismatch: true)
-        .map { _key, result, fields -> util.SqlPlotResult.withFields(result.text, fields) }
-        .collectFile(name: 'runs.result', newLine: true, sort: true)
-    IMPORT_SQLPLOT_RESULTS(records, 'runs')
+        .map { _key, result, fields ->
+            groovy.json.JsonOutput.toJson(util.SqlPlotResult.mergeFields(util.SqlPlotResult.parse(result.text), fields))
+        }
+        .collectFile(name: 'partition_runs.jsonl', newLine: true, sort: true)
+    WRITE_SQLITE_DATABASE(records)
 
     publish:
-    run_database = IMPORT_SQLPLOT_RESULTS.out.database
+    run_database = WRITE_SQLITE_DATABASE.out.database
 }
 
 output {
     run_database {
         mode 'copy'
+        path { db -> db >> 'runs.sqlite' }
     }
 }

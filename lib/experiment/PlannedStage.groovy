@@ -38,12 +38,12 @@ class PlannedStage {
     /** Pair each child with its parent's payload. Several children may consume one output. */
     def withParentOutput(outputs, Closure parentKeyOf = { key -> key }) {
         def children = Channel.fromList(runs.groupBy { it.parentKey }.collect { key, group -> [key, group] })
-        def parents = outputs.map { key, payload -> [parentKeyOf(key), payload] }
+        def parents = outputs.map { item -> [parentKeyOf(item[0]), item.tail()] }
         return children.join(parents, remainder: true, failOnDuplicate: true)
             .flatMap { key, group, payload ->
                 if (group == null) return []
                 Assertions.assertThat(payload != null, "Missing parent output for ${id}: ${key}")
-                group.collect { child -> [child, payload] }
+                group.collect { child -> [child] + payload }
             }
     }
 }

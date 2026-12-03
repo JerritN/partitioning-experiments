@@ -3,7 +3,7 @@ include { REGION_FILTER } from '../modules/region_filter.nf'
 include { TAKE_COLUMNS } from '../modules/take_columns.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { MEASURE_NATURAL_EDGE_CUTS } from '../subworkflows/measure_natural_edge_cuts.nf'
-include { IMPORT_SQLPLOT_RESULTS } from '../modules/import_sqlplot_results.nf'
+include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
 
 params {
     experiment: String
@@ -13,25 +13,6 @@ params {
     build_threads: Integer
     region_filter_revision: String
     mt_kahypar_revision: String
-}
-
-def plannedResultFields(plan, key, options) {
-    def (graphStage, filterStage, partitionStage) = plan.stages
-    def run = partitionStage.runForKey(key)
-    def filter = filterStage.runForKey(run.parentKey)
-    def graph = graphStage.runForKey(filter.parentKey)
-    def filterOptions = filter.inputs.getOrDefault('options', [:])
-    def fields = [
-        experiment_name: plan.name,
-        graph_id: graph.inputs.path,
-        rating_policy: options.c_rating_edge_metadata,
-        dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
-        region_filter_options: util.SqlPlotResult.sortedJson(filterOptions),
-        mt_kahypar_options: util.SqlPlotResult.sortedJson(options)
-    ]
-    if (filterOptions.k != null) fields.region_filter_k = filterOptions.k
-    if (filterOptions.U != null) fields.region_filter_u = filterOptions.U
-    return fields
 }
 
 workflow {
@@ -87,23 +68,51 @@ workflow {
         .collectEntries { key, runs -> [(key): runs.collect { it.key }] }
     MEASURE_NATURAL_EDGE_CUTS(naturalEdges, MT_KAHYPAR.out.partition, partitionKeysByFilter)
 
-    def records = MT_KAHYPAR.out.result
-        .join(MEASURE_NATURAL_EDGE_CUTS.out.measurements, failOnDuplicate: true, failOnMismatch: true)
-        .combine(BUILD_PARTITIONING_TOOLS.out.revisions)
-        .map { key, result, measurements, revisions ->
-            def fields = plannedResultFields(experimentPlan, key, optionsByRun[key])
-            fields.region_filter_commit = revisions.region_filter
-            fields.mt_kahypar_commit = revisions.mt_kahypar
-            util.SqlPlotResult.withFields(result.text, fields + measurements)
-        }.collectFile(name: 'runs.result', newLine: true, sort: true)
-    IMPORT_SQLPLOT_RESULTS(records, 'runs')
+    // IDs follow plan order and only identify runs inside this database.
+    def filterIds = filterStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
+    def partitionIds = partitionStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
+
+    def filters = MEASURE_NATURAL_EDGE_CUTS.out.total_edges
+        .combine(BUILD_PARTITIONING_TOOLS.out.region_filter)
+        .map { key, total, commit, _binary ->
+            def run = filterStage.runForKey(key)
+            def options = run.inputs.getOrDefault('options', [:])
+            def row = [
+                filter_run_id: filterIds[key], experiment_name: experimentPlan.name,
+                graph_id: graphStage.runForKey(run.parentKey).inputs.path,
+                dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
+                region_filter_options: util.SqlPlotResult.sortedJson(options),
+                region_filter_k: options.k, region_filter_u: options.U,
+                region_filter_commit: commit, total_natural_edges: total
+            ]
+            groovy.json.JsonOutput.toJson(row)
+        }.collectFile(name: 'filter_runs.jsonl', newLine: true, sort: true)
+
+    def partitions = MT_KAHYPAR.out.result
+        .join(MEASURE_NATURAL_EDGE_CUTS.out.cut_edges, failOnDuplicate: true, failOnMismatch: true)
+        .combine(BUILD_PARTITIONING_TOOLS.out.mt_kahypar)
+        .map { key, result, cut, commit, _binary ->
+            def run = partitionStage.runForKey(key)
+            def filter = filterStage.runForKey(run.parentKey)
+            def options = optionsByRun[key]
+            def row = util.SqlPlotResult.mergeFields(util.SqlPlotResult.parse(result.text), [
+                partition_run_id: partitionIds[key], filter_run_id: filterIds[filter.key],
+                graph_id: graphStage.runForKey(filter.parentKey).inputs.path,
+                experiment_name: experimentPlan.name, dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
+                mt_kahypar_options: util.SqlPlotResult.sortedJson(options), mt_kahypar_commit: commit,
+                rating_policy: options.c_rating_edge_metadata, natural_edges_cut: cut
+            ])
+            groovy.json.JsonOutput.toJson(row)
+        }.collectFile(name: 'partition_runs.jsonl', newLine: true, sort: true)
+    WRITE_SQLITE_DATABASE(filters.mix(partitions).toList())
 
     publish:
-    run_database = IMPORT_SQLPLOT_RESULTS.out.database
+    run_database = WRITE_SQLITE_DATABASE.out.database
 }
 
 output {
     run_database {
         mode 'copy'
+        path { db -> db >> 'runs.sqlite' }
     }
 }

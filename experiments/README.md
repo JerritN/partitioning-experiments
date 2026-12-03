@@ -1,6 +1,6 @@
 # Linear experiment files
 
-Pass a standalone YAML document with `--experiment`. Machine settings such as graph directories, compiler settings and tool revisions still come from Nextflow configuration or command-line flags. From the repository root, with the same machine configuration and SQLite-enabled sqlplot-tools as the CLI benchmark, run the [Luxembourg example](luxembourg-rating-policies.yaml):
+Pass a standalone YAML document with `--experiment`. Machine settings such as graph directories, compiler settings and tool revisions still come from Nextflow configuration or command-line flags. From the repository root, with your machine configuration and Python 3 (including sqlite3) on the task PATH, run the [Luxembourg example](luxembourg-rating-policies.yaml):
 
 ```bash
 nextflow run workflows/region_filter_integration.nf \
@@ -69,4 +69,26 @@ nextflow run workflows/benchmark_mt_kahypar.nf --experiment plain-italy.yaml --m
 
 Declare the input shape once per stage, for example `graphStage.checkInputs(required: [path: String])` or `partitionStage.checkInputs(optional: [options: Map])`. These checks apply to every resolved run. The workflow supplies defaults and reads the fields through `run.inputs`.
 
-Pass a channel of `(parentKey, payload)` pairs to `partitionStage.withParentOutput(filteredGraphs)`. Its output is a channel of `(plannedChildRun, payload)` pairs. Each child receives its parent's output once, including when several partition seeds share one filter run. Form the process request in the following `.map` using the child's opaque key. For a compound upstream key use `partitionStage.withParentOutput(filteredGraphs) { key -> key.run }`. Missing required parents and duplicate outputs are errors. An unused parent may emit an output.
+Pass a channel of keyed tuples such as `(parentKey, graph, edges)` to `partitionStage.withParentOutput(filteredGraphs)`. It replaces the first element with the child run and preserves the remaining fields, yielding `(plannedChildRun, graph, edges)` in this example. Each child receives its parent's output once, including when several partition seeds share one filter run. Form the process request in the following `.map` using the child's opaque key. For a compound upstream key use `partitionStage.withParentOutput(filteredGraphs) { key -> key.run }`. Missing required parents and duplicate outputs are errors. An unused parent may emit an output.
+
+
+## Stage tables in runs.sqlite
+
+Both benchmark entry points write one row per Mt-KaHyPar execution to `partition_runs`. A guided experiment also writes one row per Region Filter execution to `filter_runs`. Stage-run IDs start at one in plan order and are local to the database. Use `filter_run_id` to join within a database; use graph, settings and seeds to match independent experiments.
+
+```sql
+SELECT graph_id, region_filter_k, COUNT(*) AS filters, AVG(total_natural_edges) AS mean_edges
+FROM filter_runs
+GROUP BY graph_id, region_filter_k;
+```
+
+```sql
+SELECT p.graph_id, p.k AS blocks, f.region_filter_k,
+       AVG(100.0 * p.natural_edges_cut / NULLIF(f.total_natural_edges, 0)) AS mean_pct_cut
+FROM partition_runs p JOIN filter_runs f USING (filter_run_id)
+GROUP BY p.graph_id, p.k, f.region_filter_k;
+```
+
+Each stage records its own commit, requested options, and selected dimensions. The partition table retains the native RESULT metrics. Plain partition rows have NULL filter IDs and natural-edge cut counts. In older databases these fields were combined in `runs`. The [plot examples](../plots/) query the stage tables directly.
+
+Other workflows can call `WRITE_SQLITE_DATABASE` once with a collection of named `<table>.jsonl` files. Supply one nonempty JSON object of scalar values per row and at least one row per table. The writer inspects every row for columns, binds values in a transaction, and uses NULL for missing fields. JSON strings remain text; booleans and integers use INTEGER and floating-point values use REAL. Mixed numeric columns use REAL and mixed text/numeric columns use TEXT. Serialize nested options to a JSON string when they should occupy one TEXT column. The writer creates data tables only.

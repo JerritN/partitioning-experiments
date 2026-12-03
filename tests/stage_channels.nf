@@ -10,4 +10,12 @@ workflow {
             assert rows == [['a', [1, 2]], ['b', [1, 2]]]
             'Stage channel checks passed'
         }
+
+    def wide = channel.of(tuple('parent', [1, 2], 3))
+    stage.withParentOutput(wide)
+        .map { run, payload, count -> tuple(run.key, payload, count) }
+        .toList().view { rows ->
+            assert rows == [['a', [1, 2], 3], ['b', [1, 2], 3]]
+            'Multi-column parent checks passed'
+        }
 }

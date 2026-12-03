@@ -9,7 +9,6 @@ include { BUILD_CMAKE_FROM_GIT } from './build_cmake_from_git.nf'
  *
  * **Outputs**  
  * `region_filter`, `mt_kahypar`: One `(resolved_commit, executable)` per tool.  
- * `revisions`: One map of resolved commit hashes, keyed by tool name.  
  */
 workflow BUILD_PARTITIONING_TOOLS {
     take:
@@ -31,11 +30,7 @@ workflow BUILD_PARTITIONING_TOOLS {
             return tuple(commit, binary)
     }
 
-    revisionsByTool = BUILD_CMAKE_FROM_GIT.out.binary.toList()
-        .map { entries -> entries.collectEntries { name, commit, _binary -> [(name): commit] } }
-
     emit:
-    revisions = revisionsByTool
     region_filter = binaries.region_filter
     mt_kahypar = binaries.mt_kahypar
 }

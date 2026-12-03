@@ -9,7 +9,8 @@ include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.n
  * `partitionKeysByFilter`: Map from each filter key to the partition keys using its edges.  
  *
  * **Outputs**  
- * `measurements`: One (partition key, fields) with natural_edges_cut and total_natural_edges.  
+ * `total_edges`: One (filter key, number of retained edges) per filter.  
+ * `cut_edges`: One (partition key, number of retained edges cut) per partition.  
  */
 workflow MEASURE_NATURAL_EDGE_CUTS {
     take:
@@ -19,16 +20,11 @@ workflow MEASURE_NATURAL_EDGE_CUTS {
 
     main:
     def edgesByPartition = edges.flatMap { filterKey, file ->
-        def total = util.FileUtils.countRows(file)
-        partitionKeysByFilter.getOrDefault(filterKey, []).collect { key -> tuple(key, file, total) }
+        partitionKeysByFilter.getOrDefault(filterKey, []).collect { key -> tuple(key, file) }
     }
-    def totals = edgesByPartition.map { key, _file, total -> tuple(key, total) }
-    def inputs = partitions.join(edgesByPartition, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, partition, file, _total -> tuple(key, partition, file) }
-    SPLIT_EDGES_BY_PARTITION(inputs)
-    def counts = SPLIT_EDGES_BY_PARTITION.out.between.join(totals, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, cut, total -> tuple(key, [natural_edges_cut: util.FileUtils.countRows(cut), total_natural_edges: total]) }
+    SPLIT_EDGES_BY_PARTITION(partitions.join(edgesByPartition, failOnDuplicate: true, failOnMismatch: true))
 
     emit:
-    measurements = counts
+    total_edges = edges.map { key, file -> tuple(key, util.FileUtils.countRows(file)) }
+    cut_edges = SPLIT_EDGES_BY_PARTITION.out.between.map { key, file -> tuple(key, util.FileUtils.countRows(file)) }
 }

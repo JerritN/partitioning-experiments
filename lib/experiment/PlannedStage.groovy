@@ -10,6 +10,14 @@ class PlannedStage {
     final String tool
     final List<PlannedRun> runs
 
+    @Lazy private volatile Map runsByKey = runs.collectEntries { run -> [(run.key): run] }
+
+    PlannedRun runForKey(Object key) {
+        PlannedRun run = runsByKey[key]
+        Assertions.assertThat(run != null, "Unknown run in ${id}: ${key}")
+        return run
+    }
+
     /** Validate resolved top-level fields. Tool-specific options inside maps stay opaque. */
     void checkInputs(Map schema) {
         Map required = schema.get('required', [:])

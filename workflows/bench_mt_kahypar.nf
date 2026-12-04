@@ -72,7 +72,7 @@ workflow {
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'mt_kahypar_runs.jsonl', newLine: true, sort: true)
 
-    EXPERIMENT_TABLE(plan.name, experimentFile, workflow.sessionId, partitionCommit)
+    EXPERIMENT_TABLE(plan.name, experimentFile, workflow.sessionId)
     GRAPH_TABLE(graphStage, graphFiles)
     WRITE_SQLITE_DATABASE(out.mix(EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
 

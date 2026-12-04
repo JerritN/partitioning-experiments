@@ -120,7 +120,7 @@ workflow {
             ])
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
-    EXPERIMENT_TABLE(experimentPlan.name, experimentFile, workflow.sessionId, filterCommit.combine(partitionCommit))
+    EXPERIMENT_TABLE(experimentPlan.name, experimentFile, workflow.sessionId)
     GRAPH_TABLE(graphStage, graphFiles)
     WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
 

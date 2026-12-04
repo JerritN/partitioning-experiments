@@ -86,7 +86,7 @@ Both workflows publish `runs_<experiment-name>.sqlite` under `<output-dir>/<expe
 
 Graph identity uses the path exactly as declared in the YAML. Paths relative to `graph_dir` are portable between machines. Use the same graph contents under that path when comparing databases. Both workflows write the shared tables and their own run tables. Each stage still records its selected dimensions, revision and requested options. Partition metrics come from the tool's RESULT record.
 
-Each exported database has one local `experiment_id` (1). The execution UID uses the Nextflow session ID, YAML filename and contents, and resolved tool revision(s). A fresh session gets a new UID; resuming the same session with the same definition and revisions preserves it. Local integer IDs, including guided run IDs, only identify rows within a database. A future importer must remap these IDs and their references when combining files. The generic SQLite writer records these logical references as ordinary columns.
+Each exported database has one local `experiment_id` (1). The execution UID is the Nextflow session ID. A fresh session gets a new UID. Resuming a session preserves its UID, including when the experiment definition or tool revisions change. Local integer IDs, including guided run IDs, only identify rows within a database. A future importer must remap these IDs and their references when combining files. The generic SQLite writer records these logical references as ordinary columns.
 
 To measure the fraction of graph edges marked by the filter, average over the filter executions:
 

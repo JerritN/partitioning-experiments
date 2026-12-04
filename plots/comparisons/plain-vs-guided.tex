@@ -13,7 +13,7 @@
 %%   USING (graph_id, k, seed, epsilon, objective, num_threads)
 %% JOIN guided.filter_runs AS f ON f.filter_run_id = g.filter_run_id
 %% WHERE g.graph_id = 'italy.osm.graph'
-%%   AND g.rating_policy = 'natural_edge_contribute_zero'
+%%   AND g.rating_edge_metadata_policy = 'natural_edge_contribute_zero'
 %%   AND json_extract(b.mt_kahypar_options, '$.preset_type') = json_extract(g.mt_kahypar_options, '$.preset_type')
 %% GROUP BY f.region_filter_k, g.k ORDER BY blocks, x
 \end{axis}

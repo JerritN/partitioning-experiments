@@ -1,3 +1,4 @@
+include { COPY_FILE } from '../modules/copy_file.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { REGION_FILTER } from '../modules/region_filter.nf'
 include { TAKE_COLUMNS } from '../modules/take_columns.nf'
@@ -83,11 +84,12 @@ workflow {
 
     def filtersOut = totalEdges
         .combine(filterCommit)
-        .map { key, total, commit, _binary ->
+        .map { key, total, commit ->
             def run = filterStage.runForKey(key)
             def options = run.inputs.getOrDefault('options', [:])
             def row = [
                 filter_run_id: filterIds[key],
+                experiment_name: experimentPlan.name,
                 graph_id: graphStage.runForKey(run.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 region_filter_options: util.SqlPlotResult.sortedJson(options),
@@ -102,7 +104,7 @@ workflow {
     def partitionsOut = partitionResults
         .join(cutEdges, failOnDuplicate: true, failOnMismatch: true)
         .combine(partitionCommit)
-        .map { key, result, cut, commit, _binary ->
+        .map { key, result, cut, commit ->
             def run = partitionStage.runForKey(key)
             def filter = filterStage.runForKey(run.parentKey)
             def options = optionsByRun[key]
@@ -110,6 +112,7 @@ workflow {
             def row = util.SqlPlotResult.mergeFields(resultRow, [
                 partition_run_id: partitionIds[key],
                 filter_run_id: filterIds[filter.key],
+                experiment_name: experimentPlan.name,
                 graph_id: graphStage.runForKey(filter.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 mt_kahypar_options: util.SqlPlotResult.sortedJson(options),
@@ -120,9 +123,11 @@ workflow {
         }.collectFile(name: 'partition_runs.jsonl', newLine: true, sort: true)
     WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut).toList())
 
+    COPY_FILE(experimentFile)
+
     publish:
-    run_database = WRITE_SQLITE_DATABASE.out.database.combine(experimentPlan.name, experimentFile.name)
-    experiment_file = channel.value(experimentFile)
+    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, experimentPlan.name, experimentFile.name) }
+    experiment_file = COPY_FILE.out.file
 }
 
 output {
@@ -132,6 +137,6 @@ output {
     }
     experiment_file {
         mode 'copy'
-        path { file -> "${file.name}/${file}" }
+        path { file -> file >> "${file.name}/${file.name}" }
     }
 }

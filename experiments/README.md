@@ -3,7 +3,7 @@
 Pass a standalone YAML document with `--experiment`. Machine settings such as graph directories, compiler settings and tool revisions still come from Nextflow configuration or command-line flags. From the repository root, with your machine configuration and Python 3 (including sqlite3) on the task PATH, run the [Luxembourg example](luxembourg-rating-policies.yaml):
 
 ```bash
-nextflow run workflows/region_filter_integration.nf \
+nextflow run workflows/bench_region_filter_integration.nf \
   --experiment luxembourg-rating-policies.yaml \
   --graph_dir "$HOME/data" \
   -output-dir results/luxembourg-rating-policies
@@ -59,10 +59,10 @@ Each planned stage has `tool`, `id` (defaults to the tool name), and `runs`. Eac
 
 ## Plain Mt-KaHyPar benchmarks
 
-Use `workflows/benchmark_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and writes `runs.sqlite` with its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml).
+Use `workflows/bench_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and records its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml).
 
 ```bash
-nextflow run workflows/benchmark_mt_kahypar.nf --experiment plain-italy.yaml --mt_kahypar_revision "$REFERENCE_SHA" -output-dir results/plain
+nextflow run workflows/bench_mt_kahypar.nf --experiment plain-italy.yaml --mt_kahypar_revision "$REFERENCE_SHA" -output-dir results/plain
 ```
 
 ## Connecting planned stages in a workflow
@@ -72,9 +72,9 @@ Declare the input shape once per stage, for example `graphStage.checkInputs(requ
 Pass a channel of keyed tuples such as `(parentKey, graph, edges)` to `partitionStage.withParentOutput(filteredGraphs)`. It replaces the first element with the child run and preserves the remaining fields, yielding `(plannedChildRun, graph, edges)` in this example. Each child receives its parent's output once, including when several partition seeds share one filter run. Form the process request in the following `.map` using the child's opaque key. For a compound upstream key use `partitionStage.withParentOutput(filteredGraphs) { key -> key.run }`. Missing required parents and duplicate outputs are errors. An unused parent may emit an output.
 
 
-## Stage tables in runs.sqlite
+## Benchmark outputs
 
-Both benchmark entry points write one row per Mt-KaHyPar execution to `partition_runs`. A guided experiment also writes one row per Region Filter execution to `filter_runs`. Stage-run IDs start at one in plan order and are local to the database. Use `filter_run_id` to join within a database; use graph, settings and seeds to match independent experiments.
+Both workflows publish the original YAML file and `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`. Both benchmark entry points write one row per Mt-KaHyPar execution to `partition_runs`. A guided experiment also writes one row per Region Filter execution to `filter_runs`. Guided stage-run IDs start at one in plan order and are local to the database. Use `filter_run_id` to join within a database; use graph, settings and seeds to match independent experiments.
 
 ```sql
 SELECT graph_id, region_filter_k, COUNT(*) AS filters, AVG(total_natural_edges) AS mean_edges
@@ -89,6 +89,6 @@ FROM partition_runs p JOIN filter_runs f USING (filter_run_id)
 GROUP BY p.graph_id, p.k, f.region_filter_k;
 ```
 
-Each stage records its own commit, requested options, and selected dimensions. The partition table retains the native RESULT metrics. Plain partition rows have NULL filter IDs and natural-edge cut counts. In older databases these fields were combined in `runs`. The [plot examples](../plots/) query the stage tables directly.
+Each stage records its own commit, requested options, and selected dimensions. The partition table retains the native RESULT metrics. The guided plots use the native `rating_edge_metadata_policy` field. Plain benchmarks record the fields emitted by the selected reference revision plus the experiment name, graph ID, choices, options and commit. They omit the guided workflow’s run IDs and edge counts. In older databases these fields were combined in `runs`. The [plot examples](../plots/) query the stage tables directly.
 
 Other workflows can call `WRITE_SQLITE_DATABASE` once with a collection of named `<table>.jsonl` files. Supply one nonempty JSON object of scalar values per row and at least one row per table. The writer inspects every row for columns, binds values in a transaction, and uses NULL for missing fields. JSON strings remain text; booleans and integers use INTEGER and floating-point values use REAL. Mixed numeric columns use REAL and mixed text/numeric columns use TEXT. Serialize nested options to a JSON string when they should occupy one TEXT column. The writer creates data tables only.

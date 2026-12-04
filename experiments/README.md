@@ -74,21 +74,38 @@ Pass a channel of keyed tuples such as `(parentKey, graph, edges)` to `partition
 
 ## Benchmark outputs
 
-Both workflows publish the original YAML file and `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`. Both benchmark entry points write one row per Mt-KaHyPar execution to `partition_runs`. A guided experiment also writes one row per Region Filter execution to `filter_runs`. Guided stage-run IDs start at one in plan order and are local to the database. Use `filter_run_id` to join within a database; use graph, settings and seeds to match independent experiments.
+Both workflows publish the original YAML file and `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`.
+
+| Table | One row per | Direct references |
+| --- | --- | --- |
+| `experiments` | Execution, with `experiment_id`, `execution_uid`, `name`, `source_filename` and the original `definition_yaml` | |
+| `graphs` | Distinct declared METIS path (`graph_id`), with `node_count` and undirected `edge_count` from the input header | |
+| `mt_kahypar_runs` | Standalone partition | `experiment_id`, `graph_id` |
+| `region_filter_runs` | Filter execution | `experiment_id`, `graph_id` |
+| `region_filter_partition_runs` | Partition using a filter output | `filter_run_id` |
+
+Graph identity uses the path exactly as declared in the YAML. Paths relative to `graph_dir` are portable between machines. Use the same graph contents under that path when comparing databases. Both workflows write the shared tables and their own run tables. Each stage still records its selected dimensions, revision and requested options. Partition metrics come from the tool's RESULT record.
+
+Each exported database has one local `experiment_id` (1). The execution UID uses the Nextflow session ID, YAML filename and contents, and resolved tool revision(s). A fresh session gets a new UID; resuming the same session with the same definition and revisions preserves it. Local integer IDs, including guided run IDs, only identify rows within a database. A future importer must remap these IDs and their references when combining files. The generic SQLite writer records these logical references as ordinary columns.
+
+To measure the fraction of graph edges marked by the filter, average over the filter executions:
 
 ```sql
-SELECT graph_id, region_filter_k, COUNT(*) AS filters, AVG(total_natural_edges) AS mean_edges
-FROM filter_runs
-GROUP BY graph_id, region_filter_k;
+SELECT f.graph_id, f.region_filter_k, COUNT(*) AS filters,
+       AVG(100.0 * f.total_natural_edges / NULLIF(g.edge_count, 0)) AS mean_pct_marked
+FROM region_filter_runs f JOIN graphs g USING (graph_id)
+GROUP BY f.graph_id, f.region_filter_k;
 ```
 
+To measure how many marked edges each partition cuts, join to its parent filter:
+
 ```sql
-SELECT p.graph_id, p.k AS blocks, f.region_filter_k,
+SELECT f.graph_id, p.k AS blocks, f.region_filter_k,
        AVG(100.0 * p.natural_edges_cut / NULLIF(f.total_natural_edges, 0)) AS mean_pct_cut
-FROM partition_runs p JOIN filter_runs f USING (filter_run_id)
-GROUP BY p.graph_id, p.k, f.region_filter_k;
+FROM region_filter_partition_runs p JOIN region_filter_runs f USING (filter_run_id)
+GROUP BY f.graph_id, f.region_filter_k, p.k;
 ```
 
-Each stage records its own commit, requested options, and selected dimensions. The partition table retains the native RESULT metrics. The guided plots use the native `rating_edge_metadata_policy` field. Plain benchmarks record the fields emitted by the selected reference revision plus the experiment name, graph ID, choices, options and commit. They omit the guided workflow’s run IDs and edge counts. In older databases these fields were combined in `runs`. The [plot examples](../plots/) query the stage tables directly.
+The [plot examples](../plots/) use the new tables. The plain-versus-guided comparison matches graph, blocks, partition seed, epsilon, objective and preset across executions. Supply one reference per match; its thread count may differ from the guided run. Older databases with `runs`, `partition_runs` or `filter_runs` use the queries from their schema revision.
 
 Other workflows can call `WRITE_SQLITE_DATABASE` once with a collection of named `<table>.jsonl` files. Supply one nonempty JSON object of scalar values per row and at least one row per table. The writer inspects every row for columns, binds values in a transaction, and uses NULL for missing fields. JSON strings remain text; booleans and integers use INTEGER and floating-point values use REAL. Mixed numeric columns use REAL and mixed text/numeric columns use TEXT. Serialize nested options to a JSON string when they should occupy one TEXT column. The writer creates data tables only.

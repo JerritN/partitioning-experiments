@@ -13,8 +13,8 @@
 %%   SELECT k, rating_edge_metadata_policy,
 %%          MAX(CASE WHEN lower(coarsening_use_two_hop) IN ('1','true') THEN cut END) AS enabled,
 %%          MAX(CASE WHEN lower(coarsening_use_two_hop) IN ('0','false') THEN cut END) AS disabled
-%%   FROM partition_runs p JOIN filter_runs f USING (filter_run_id)
-%%   WHERE p.graph_id = 'italy.osm.graph' AND region_filter_k = 8
+%%   FROM region_filter_partition_runs p JOIN region_filter_runs f USING (filter_run_id)
+%%   WHERE f.graph_id = 'italy.osm.graph' AND region_filter_k = 8
 %%   GROUP BY filter_run_id, mt_kahypar_commit,
 %%            json_remove(mt_kahypar_options, '$.c_use_two_hop'), seed, k, rating_edge_metadata_policy
 %%   HAVING COUNT(*) = 2 AND enabled > 0 AND disabled IS NOT NULL

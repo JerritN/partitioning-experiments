@@ -1,3 +1,4 @@
+include { BENCHMARK_INPUT_TABLES } from '../subworkflows/benchmark_input_tables.nf'
 include { COPY_FILE } from '../modules/copy_file.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { REGION_FILTER } from '../modules/region_filter.nf'
@@ -20,7 +21,8 @@ workflow {
     main:
     def experimentPath = "${params.project_path}/experiments/${params.experiment}"
     def experimentFile = file(experimentPath, checkIfExists: true)
-    def document = experiment.ExperimentFile.read(experimentFile)
+    def definitionYaml = experimentFile.getText('UTF-8')
+    def document = experiment.ExperimentFile.parse(experimentFile, definitionYaml)
     def definition = experiment.ExperimentParser.parse(document)
     def experimentPlan = experiment.ExperimentPlanner.plan(definition)
 
@@ -89,7 +91,7 @@ workflow {
             def options = run.inputs.getOrDefault('options', [:])
             def row = [
                 filter_run_id: filterIds[key],
-                experiment_name: experimentPlan.name,
+                experiment_id: 1,
                 graph_id: graphStage.runForKey(run.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 region_filter_options: util.SqlPlotResult.sortedJson(options),
@@ -99,7 +101,7 @@ workflow {
                 total_natural_edges: total
             ]
             groovy.json.JsonOutput.toJson(row)
-        }.collectFile(name: 'filter_runs.jsonl', newLine: true, sort: true)
+        }.collectFile(name: 'region_filter_runs.jsonl', newLine: true, sort: true)
 
     def partitionsOut = partitionResults
         .join(cutEdges, failOnDuplicate: true, failOnMismatch: true)
@@ -112,16 +114,16 @@ workflow {
             def row = util.SqlPlotResult.mergeFields(resultRow, [
                 partition_run_id: partitionIds[key],
                 filter_run_id: filterIds[filter.key],
-                experiment_name: experimentPlan.name,
-                graph_id: graphStage.runForKey(filter.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 mt_kahypar_options: util.SqlPlotResult.sortedJson(options),
                 mt_kahypar_commit: commit,
                 natural_edges_cut: cut
             ])
             groovy.json.JsonOutput.toJson(row)
-        }.collectFile(name: 'partition_runs.jsonl', newLine: true, sort: true)
-    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut).toList())
+        }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
+    BENCHMARK_INPUT_TABLES(experimentPlan.name, experimentFile.name, definitionYaml, workflow.sessionId,
+        filterCommit.combine(partitionCommit), graphStage, graphFiles)
+    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, BENCHMARK_INPUT_TABLES.out.tables).toList())
 
     COPY_FILE(experimentFile)
 

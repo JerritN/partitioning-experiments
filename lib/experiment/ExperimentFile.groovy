@@ -8,11 +8,15 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
 
 class ExperimentFile {
     static Map read(Path path) {
+        return parse(path, Files.readString(path))
+    }
+
+    static Map parse(Path path, String source) {
         try {
             def settings = new LoaderOptions()
             settings.allowDuplicateKeys = false
             def yaml = new Yaml(new SafeConstructor(settings))
-            def document = Files.newBufferedReader(path).withCloseable { reader -> yaml.load(reader) }
+            def document = yaml.load(source)
             if (!(document instanceof Map)) throw new IllegalArgumentException('Expected an experiment map')
             return document
         } catch (Exception e) {

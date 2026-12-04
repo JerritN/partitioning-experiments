@@ -1,3 +1,4 @@
+include { BENCHMARK_INPUT_TABLES } from '../subworkflows/benchmark_input_tables.nf'
 include { COPY_FILE } from '../modules/copy_file.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
@@ -16,7 +17,8 @@ workflow {
     main:
     def experimentPath = "${params.project_path}/experiments/${params.experiment}"
     def experimentFile = file(experimentPath, checkIfExists: true)
-    def document = experiment.ExperimentFile.read(experimentFile)
+    def definitionYaml = experimentFile.getText('UTF-8')
+    def document = experiment.ExperimentFile.parse(experimentFile, definitionYaml)
     def definition = experiment.ExperimentParser.parse(document)
     def plan = experiment.ExperimentPlanner.plan(definition)
 
@@ -62,16 +64,18 @@ workflow {
             def options = optionsByRun[key]
             def resultRow = util.SqlPlotResult.parse(result.text)
             def row = util.SqlPlotResult.mergeFields(resultRow, [
-                experiment_name: plan.name,
+                experiment_id: 1,
                 graph_id: graphStage.runForKey(run.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 mt_kahypar_options: util.SqlPlotResult.sortedJson(options),
                 mt_kahypar_commit: commit,
             ])
             groovy.json.JsonOutput.toJson(row)
-        }.collectFile(name: 'partition_runs.jsonl', newLine: true, sort: true)
+        }.collectFile(name: 'mt_kahypar_runs.jsonl', newLine: true, sort: true)
 
-    WRITE_SQLITE_DATABASE(out)
+    BENCHMARK_INPUT_TABLES(plan.name, experimentFile.name, definitionYaml, workflow.sessionId,
+        partitionCommit, graphStage, graphFiles)
+    WRITE_SQLITE_DATABASE(out.mix(BENCHMARK_INPUT_TABLES.out.tables).toList())
 
     COPY_FILE(experimentFile)
 

@@ -74,7 +74,7 @@ Pass a channel of keyed tuples such as `(parentKey, graph, edges)` to `partition
 
 ## Benchmark outputs
 
-Both workflows publish the original YAML file and `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`.
+Both workflows publish `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`.
 
 | Table | One row per | Direct references |
 | --- | --- | --- |

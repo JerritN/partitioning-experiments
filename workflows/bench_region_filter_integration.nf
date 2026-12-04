@@ -1,5 +1,4 @@
 include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
-include { GRAPH_TABLE } from '../subworkflows/graph_table.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { REGION_FILTER } from '../modules/region_filter.nf'
 include { TAKE_COLUMNS } from '../modules/take_columns.nf'
@@ -32,13 +31,13 @@ workflow {
     partitionStage.checkInputs(optional: [options: Map])
 
     def graphDir = file(params.graph_dir)
-    def graphFiles = graphStage.runs.collectEntries { run ->
+    def filesByPath = graphStage.runs.collectEntries { run ->
         def name = run.inputs.path
         def path = graphDir.resolve(name).normalize()
         assert name.trim() && path.isFile() : "Missing graph for ${run.choices}: ${path}"
-        [(run.key): path]
+        [(name): path]
     }
-    def graphs = channel.fromList(graphFiles.collect { key, path -> tuple(key, path) })
+    def graphs = channel.fromList(graphStage.runs).map { run -> tuple(run.key, filesByPath[run.inputs.path]) }
 
     BUILD_PARTITIONING_TOOLS(params.repository, params.build_threads, [
         region_filter: params.region_filter + [revision: params.region_filter_revision],
@@ -67,7 +66,7 @@ workflow {
         .combine(partitionBinary)
         .map { run, edges, binary ->
             def filter = filterStage.runForKey(run.parentKey)
-            tuple(run.key, binary, graphFiles[filter.parentKey], [], edges, optionsByRun[run.key])
+            tuple(run.key, binary, filesByPath[graphStage.runForKey(filter.parentKey).inputs.path], [], edges, optionsByRun[run.key])
         }
     MT_KAHYPAR(partitionInputs)
     def partitions = MT_KAHYPAR.out.partition
@@ -121,8 +120,10 @@ workflow {
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
     EXPERIMENT_TABLE(experimentPlan.name, experimentFile, workflow.sessionId)
-    GRAPH_TABLE(graphStage, graphFiles)
-    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
+    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
+        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
+    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
+    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, EXPERIMENT_TABLE.out.table, graphTable).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, experimentPlan.name, experimentFile.name) }

@@ -1,5 +1,4 @@
 include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
-include { GRAPH_TABLE } from '../subworkflows/graph_table.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
@@ -27,13 +26,13 @@ workflow {
     partitionStage.checkInputs(optional: [options: Map])
 
     def graphDir = file(params.graph_dir)
-    def graphFiles = graphStage.runs.collectEntries { run ->
+    def filesByPath = graphStage.runs.collectEntries { run ->
         def name = run.inputs.path
         def path = graphDir.resolve(name).normalize()
         assert name.trim() && path.isFile() : "Missing graph for ${run.choices}: ${path}"
-        [(run.key): path]
+        [(name): path]
     }
-    def graphs = channel.fromList(graphFiles.collect { key, path -> tuple(key, path) })
+    def graphs = channel.fromList(graphStage.runs).map { run -> tuple(run.key, filesByPath[run.inputs.path]) }
 
     BUILD_PARTITIONING_TOOLS(params.repository, params.build_threads, [
         mt_kahypar: params.mt_kahypar + [revision: params.mt_kahypar_revision]
@@ -73,8 +72,10 @@ workflow {
         }.collectFile(name: 'mt_kahypar_runs.jsonl', newLine: true, sort: true)
 
     EXPERIMENT_TABLE(plan.name, experimentFile, workflow.sessionId)
-    GRAPH_TABLE(graphStage, graphFiles)
-    WRITE_SQLITE_DATABASE(out.mix(EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
+    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
+        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
+    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
+    WRITE_SQLITE_DATABASE(out.mix(EXPERIMENT_TABLE.out.table, graphTable).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }

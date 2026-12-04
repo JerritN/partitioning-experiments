@@ -12,11 +12,10 @@ workflow EXPERIMENT_TABLE {
     take:
     name
     experimentFile
-    sessionId
 
     main:
     def yaml = experimentFile.getText('UTF-8')
-    def row = [experiment_id: 1, execution_uid: sessionId.toString(), name: name,
+    def row = [experiment_id: 1, execution_uid: workflow.sessionId.toString(), name: name,
         source_filename: experimentFile.name, definition_yaml: yaml]
     def experiments = channel.value(groovy.json.JsonOutput.toJson(row))
         .collectFile(name: 'experiments.jsonl', newLine: true)

@@ -55,7 +55,13 @@ workflow {
     MT_KAHYPAR(partitionInputs)
     def results = MT_KAHYPAR.out.result
 
-    def out = results
+    EXPERIMENT_TABLE(plan.name, experimentFile)
+
+    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
+        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
+    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
+
+    def partitionTable = results
         .combine(partitionCommit)
         .map { key, result, commit -> 
             def run = partitionStage.runForKey(key)
@@ -71,11 +77,7 @@ workflow {
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'mt_kahypar_runs.jsonl', newLine: true, sort: true)
 
-    EXPERIMENT_TABLE(plan.name, experimentFile, workflow.sessionId)
-    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
-        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
-    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
-    WRITE_SQLITE_DATABASE(out.mix(EXPERIMENT_TABLE.out.table, graphTable).toList())
+    WRITE_SQLITE_DATABASE(EXPERIMENT_TABLE.out.table.mix(graphTable, partitionTable).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }

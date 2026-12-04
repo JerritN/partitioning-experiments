@@ -82,7 +82,13 @@ workflow {
     def filterIds = filterStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
     def partitionIds = partitionStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
 
-    def filtersOut = totalEdges
+    EXPERIMENT_TABLE(experimentPlan.name, experimentFile)
+
+    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
+        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
+    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
+
+    def filtersTable = totalEdges
         .combine(filterCommit)
         .map { key, total, commit ->
             def run = filterStage.runForKey(key)
@@ -101,7 +107,7 @@ workflow {
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'region_filter_runs.jsonl', newLine: true, sort: true)
 
-    def partitionsOut = partitionResults
+    def partitionsTable = partitionResults
         .join(cutEdges, failOnDuplicate: true, failOnMismatch: true)
         .combine(partitionCommit)
         .map { key, result, cut, commit ->
@@ -119,11 +125,8 @@ workflow {
             ])
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
-    EXPERIMENT_TABLE(experimentPlan.name, experimentFile, workflow.sessionId)
-    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
-        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
-    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
-    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, EXPERIMENT_TABLE.out.table, graphTable).toList())
+
+    WRITE_SQLITE_DATABASE(EXPERIMENT_TABLE.out.table.mix(graphTable, filtersTable, partitionsTable).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, experimentPlan.name, experimentFile.name) }

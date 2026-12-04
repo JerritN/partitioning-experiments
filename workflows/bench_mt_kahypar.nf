@@ -1,5 +1,4 @@
 include { BENCHMARK_INPUT_TABLES } from '../subworkflows/benchmark_input_tables.nf'
-include { COPY_FILE } from '../modules/copy_file.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
@@ -77,20 +76,13 @@ workflow {
         partitionCommit, graphStage, graphFiles)
     WRITE_SQLITE_DATABASE(out.mix(BENCHMARK_INPUT_TABLES.out.tables).toList())
 
-    COPY_FILE(experimentFile)
-
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }
-    experiment_file = COPY_FILE.out.file
 }
 
 output {
     run_database {
         mode 'copy'
         path { db, experimentName, experimentFileName -> db >> "${experimentFileName}/runs_${experimentName}.sqlite" }
-    }
-    experiment_file {
-        mode 'copy'
-        path { file -> file >> "${file.name}/${file.name}" }
     }
 }

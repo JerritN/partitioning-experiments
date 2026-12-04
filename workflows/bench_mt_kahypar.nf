@@ -1,3 +1,4 @@
+include { COPY_FILE } from '../modules/copy_file.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
@@ -61,6 +62,7 @@ workflow {
             def options = optionsByRun[key]
             def resultRow = util.SqlPlotResult.parse(result.text)
             def row = util.SqlPlotResult.mergeFields(resultRow, [
+                experiment_name: plan.name,
                 graph_id: graphStage.runForKey(run.parentKey).inputs.path,
                 dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
                 mt_kahypar_options: util.SqlPlotResult.sortedJson(options),
@@ -71,9 +73,11 @@ workflow {
 
     WRITE_SQLITE_DATABASE(out)
 
+    COPY_FILE(experimentFile)
+
     publish:
-    run_database = WRITE_SQLITE_DATABASE.out.database.combine(plan.name, experimentFile.name)
-    experiment_file = channel.value(experimentFile)
+    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }
+    experiment_file = COPY_FILE.out.file
 }
 
 output {
@@ -83,6 +87,6 @@ output {
     }
     experiment_file {
         mode 'copy'
-        path { file -> "${file.name}/${file}" }
+        path { file -> file >> "${file.name}/${file.name}" }
     }
 }

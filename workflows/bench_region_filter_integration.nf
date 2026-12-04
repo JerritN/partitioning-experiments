@@ -1,4 +1,5 @@
-include { BENCHMARK_INPUT_TABLES } from '../subworkflows/benchmark_input_tables.nf'
+include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
+include { GRAPH_TABLE } from '../subworkflows/graph_table.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { REGION_FILTER } from '../modules/region_filter.nf'
 include { TAKE_COLUMNS } from '../modules/take_columns.nf'
@@ -20,8 +21,7 @@ workflow {
     main:
     def experimentPath = "${params.project_path}/experiments/${params.experiment}"
     def experimentFile = file(experimentPath, checkIfExists: true)
-    def definitionYaml = experimentFile.getText('UTF-8')
-    def document = experiment.ExperimentFile.parse(experimentFile, definitionYaml)
+    def document = experiment.ExperimentFile.read(experimentFile)
     def definition = experiment.ExperimentParser.parse(document)
     def experimentPlan = experiment.ExperimentPlanner.plan(definition)
 
@@ -120,9 +120,9 @@ workflow {
             ])
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
-    BENCHMARK_INPUT_TABLES(experimentPlan.name, experimentFile.name, definitionYaml, workflow.sessionId,
-        filterCommit.combine(partitionCommit), graphStage, graphFiles)
-    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, BENCHMARK_INPUT_TABLES.out.tables).toList())
+    EXPERIMENT_TABLE(experimentPlan.name, experimentFile, workflow.sessionId, filterCommit.combine(partitionCommit))
+    GRAPH_TABLE(graphStage, graphFiles)
+    WRITE_SQLITE_DATABASE(filtersOut.mix(partitionsOut, EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, experimentPlan.name, experimentFile.name) }

@@ -1,4 +1,5 @@
-include { BENCHMARK_INPUT_TABLES } from '../subworkflows/benchmark_input_tables.nf'
+include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
+include { GRAPH_TABLE } from '../subworkflows/graph_table.nf'
 include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
@@ -16,8 +17,7 @@ workflow {
     main:
     def experimentPath = "${params.project_path}/experiments/${params.experiment}"
     def experimentFile = file(experimentPath, checkIfExists: true)
-    def definitionYaml = experimentFile.getText('UTF-8')
-    def document = experiment.ExperimentFile.parse(experimentFile, definitionYaml)
+    def document = experiment.ExperimentFile.read(experimentFile)
     def definition = experiment.ExperimentParser.parse(document)
     def plan = experiment.ExperimentPlanner.plan(definition)
 
@@ -72,9 +72,9 @@ workflow {
             groovy.json.JsonOutput.toJson(row)
         }.collectFile(name: 'mt_kahypar_runs.jsonl', newLine: true, sort: true)
 
-    BENCHMARK_INPUT_TABLES(plan.name, experimentFile.name, definitionYaml, workflow.sessionId,
-        partitionCommit, graphStage, graphFiles)
-    WRITE_SQLITE_DATABASE(out.mix(BENCHMARK_INPUT_TABLES.out.tables).toList())
+    EXPERIMENT_TABLE(plan.name, experimentFile, workflow.sessionId, partitionCommit)
+    GRAPH_TABLE(graphStage, graphFiles)
+    WRITE_SQLITE_DATABASE(out.mix(EXPERIMENT_TABLE.out.table, GRAPH_TABLE.out.table).toList())
 
     publish:
     run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }

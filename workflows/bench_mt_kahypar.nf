@@ -80,12 +80,12 @@ workflow {
     WRITE_SQLITE_DATABASE(EXPERIMENT_TABLE.out.table.mix(graphTable, partitionTable).toList())
 
     publish:
-    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name, experimentFile.name) }
+    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, plan.name) }
 }
 
 output {
     run_database {
         mode 'copy'
-        path { db, experimentName, experimentFileName -> db >> "${experimentFileName}/runs_${experimentName}.sqlite" }
+        path { db, experimentName -> db >> "runs_${experimentName}.sqlite" }
     }
 }

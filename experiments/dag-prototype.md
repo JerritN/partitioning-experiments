@@ -10,7 +10,15 @@ nextflow run workflows/prototype_dag.nf \
     --repository /path/to/mt-kahypar --graph_dir /path/to/graphs
 ```
 
-The example publishes one JSON Lines record per partition, including the resolved partitioner commit. Both chosen revisions must support the guided command line and RESULT output. The existing linear workflows retain their YAML and SQLite interfaces.
+The guided workflow publishes `runs_<experiment name>.sqlite` with the same four tables as `bench_region_filter_integration.nf`. Each tool run records the commit of its selected executable. Both revisions in the example must support the guided command line and RESULT output.
+
+For a comparison against the linear benchmark, use `two-hop-guidance-road.yaml` with `bench_region_filter_integration.nf` and its converted counterpart `dag-two-hop-guidance-road.yaml` with `prototype_dag.nf`. Use the same graph files and tool revisions, and give the workflows separate Nextflow output directories. Both databases are named `runs_two-hop-guidance-road.sqlite`. Compare them from the repository root:
+
+```bash
+python3 tests/check_guided_migration.py linear/runs_two-hop-guidance-road.sqlite dag/runs_two-hop-guidance-road.sqlite
+```
+
+The check compares schemas, graph counts, filter and partition measurements by dimension choice, and the query from the rating-policy plot. It expects single-threaded runs and data for that plot (Italy, two-hop enabled, filter k=8 and a positive baseline cut). Execution IDs, source YAML and elapsed times vary between runs.
 
 ## Planning and execution
 
@@ -19,3 +27,5 @@ A stage varies over the union of its input dimensions and its producers' dimensi
 `ExperimentInputs` reads YAML; `ExperimentBuilder(name)` also supports fully programmatic construction with `dimension`, `ref`, `stage`, and `bind`. `compile()` returns plans indexed by stage ID. Each run exposes its key, resolved inputs, choices and direct dependency keys by role.
 
 The example registers one primary output channel per producer and uses `requestsFrom(outputs)` to materialize the bindings. For explicit channel selection, `requestsWith(channelsByRole)` uses the same keys. Both emit tuples of the planned run and a role-to-payload map; each payload contains the fields following its producer key. Producers can serve many consumer runs. Each required key must resolve to one value.
+
+For one consumer, `requestsFrom(outputs) { run, inputs -> ... }` projects directly into its input tuple. Keep the resolved channel when both execution and database collection need it.

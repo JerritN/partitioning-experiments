@@ -19,6 +19,11 @@ class StagePlan {
         })
     }
 
+    /** Project resolved runs directly into the tuple expected by a single consumer. */
+    def requestsFrom(Map outputs, Closure project) {
+        requestsFrom(outputs).map(project)
+    }
+
     /** Emit (run, valuesByRole). Each role retains the producer tuple's entire payload as a list. */
     def requestsWith(Map channels = [:]) {
         assertThat(channels.keySet() == producers.keySet(), "Expected channels for ${id}: ${producers.keySet()}")

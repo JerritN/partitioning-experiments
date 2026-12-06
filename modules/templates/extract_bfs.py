@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract nested, connected induced subgraphs from an undirected METIS graph."""
+"""Extract a connected induced subgraph from an undirected METIS graph."""
 
 import argparse
 from array import array
@@ -72,23 +72,20 @@ def read_graph(path):
     return graph
 
 
-def bfs_prefixes(graph, center, targets, rng):
-    """Visit each hop layer in reproducibly shuffled order; yield prefix lengths."""
+def bfs_prefix(graph, center, target, rng):
+    """Visit vertices in hop order until their cumulative weight reaches the target."""
     seen = bytearray(graph.n)
     seen[center] = 1
     layer = [center]
     order = array('I')
-    weight = depth = target_index = 0
+    weight = depth = 0
     while layer:
         following = []
         for v in layer:
             order.append(v)
             weight += graph.weight(v)
-            while weight >= targets[target_index]:
-                yield targets[target_index], order, weight, depth
-                target_index += 1
-                if target_index == len(targets):
-                    return
+            if weight >= target:
+                return order, weight, depth
             for i in range(graph.offsets[v], graph.offsets[v + 1]):
                 w = graph.neighbors[i]
                 if not seen[w]:
@@ -98,7 +95,7 @@ def bfs_prefixes(graph, center, targets, rng):
         rng.shuffle(following)
         layer = following
         depth += 1
-    raise ValueError(f'center {center + 1}: component weight {weight} cannot reach target {targets[target_index]}')
+    raise ValueError(f'center {center + 1}: component weight {weight} cannot reach target {target}')
 
 
 def write_extract(directory, graph, order, coordinates, metadata):
@@ -157,15 +154,14 @@ def main():
     parser.add_argument('graph', type=Path)
     parser.add_argument('--seed', type=int, default=0, help='seed for center selection and BFS layer order')
     parser.add_argument('--center', type=int, help='explicit original 1-based center vertex')
-    parser.add_argument('--target-weights', nargs='+', required=True, type=int,
-                        help='positive targets in the first vertex weight constraint (unit weight by default)')
+    parser.add_argument('--target-weight', required=True, type=int,
+                        help='positive target in the first vertex weight constraint (unit weight by default)')
     parser.add_argument('--coordinates', type=Path, help='one coordinate record per vertex, in METIS order')
-    parser.add_argument('--output-dir', type=Path, required=True, help='new directory, one subdirectory per target')
+    parser.add_argument('--output-dir', type=Path, required=True, help='new directory for the extracted files')
     args = parser.parse_args()
-    targets = sorted(set(args.target_weights))
     try:
-        if targets[0] <= 0 or args.output_dir.exists():
-            raise ValueError('targets must be positive and output directory must be new')
+        if args.target_weight <= 0 or args.output_dir.exists():
+            raise ValueError('target weight must be positive and output directory must be new')
         graph = read_graph(args.graph)
         center = random.Random(args.seed).randrange(graph.n) if args.center is None else args.center - 1
         rng = random.Random(f"layers:{args.seed}")
@@ -173,12 +169,11 @@ def main():
             raise ValueError(f'center must be between 1 and {graph.n}')
         args.output_dir.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.output_dir.parent) as tmp:
-            result = Path(tmp) / 'extracts'
-            result.mkdir()
-            for target, order, weight, depth in bfs_prefixes(graph, center, targets, rng):
-                write_extract(result / str(target), graph, order, args.coordinates, dict(
-                    center=center + 1, seed=args.seed, target_weight=target, achieved_weight=weight,
-                    radius_hops=depth))
+            result = Path(tmp) / 'extract'
+            order, weight, depth = bfs_prefix(graph, center, args.target_weight, rng)
+            write_extract(result, graph, order, args.coordinates, dict(
+                center=center + 1, seed=args.seed, target_weight=args.target_weight,
+                achieved_weight=weight, radius_hops=depth))
             result.rename(args.output_dir)
     except (ValueError, OverflowError, OSError) as exc:
         parser.exit(1, f'{parser.prog}: {exc}\n')

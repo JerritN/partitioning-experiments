@@ -16,17 +16,9 @@ workflow {
     cyclic.bind(bStage, input: a)
     expectInvalid('Cyclic') { cyclic.compile() }
 
-    def selection = new experiment.dag.ExperimentInputs([name: 'selected',
-        dimensions: [left: [1,2], right: [3,4]],
-        stages: [a: [x: '${left}'], b: [x: '${right}']],
-        selections: [[left: 1, right: 3], [left: 2, right: 4]]])
-    def selected = new experiment.dag.ExperimentBuilder(selection)
-    selected.stage('a', selection.stage('a'))
-    expectInvalid('Unknown YAML stages') { selected.compile() }
-    selected.stage('b', selection.stage('b'))
-    selected.stage('combined')
-    selected.bind('combined', left: 'a', right: 'b')
-    assert selected.compile().combined.runs*.choices == [[left:1,right:3],[left:2,right:4]]
+    expectInvalid('selections') {
+        new experiment.dag.ExperimentInputs([name: 'unsupported', selections: [[:]]])
+    }
 
     def inputs = new experiment.dag.ExperimentInputs([name: 'diamond', dimensions: [graph: ['a','b']],
         stages: [source: [path: '${graph}']]])

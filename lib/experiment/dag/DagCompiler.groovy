@@ -9,7 +9,6 @@ class DagCompiler {
     final Map dimensions
     final Map templates
     final Map bindings
-    final List selections
 
     Map<String, StagePlan> compile() {
         Map<String, StagePlan> plans = [:]
@@ -37,7 +36,6 @@ class DagCompiler {
         used.each { dim ->
             choices = choices.collectMany { row ->
                 dimensions[dim].keySet().collect { label -> row + [(dim): label] }
-                    .findAll { partial -> selections.any { compatible(partial, it) } }
             }
         }
         def runs = choices.collect { row ->
@@ -60,10 +58,6 @@ class DagCompiler {
 
     private static Map keyFor(String id, Map choices) {
         [stage: id, choices: choices]
-    }
-
-    private static boolean compatible(Map partial, Map selection) {
-        selection.every { dim, label -> !partial.containsKey(dim) || partial[dim] == label }
     }
 
     private static Object mapReferences(value, Closure transform) {

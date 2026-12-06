@@ -11,7 +11,6 @@ class ExperimentBuilder {
     private final Map templates = [:]
     private final Map bindings = [:]
     private final Set suppliedStages
-    private final List selections
 
     ExperimentBuilder(String name) {
         this(new ExperimentInputs([name: name]))
@@ -20,7 +19,6 @@ class ExperimentBuilder {
     ExperimentBuilder(ExperimentInputs inputs) {
         name = inputs.name
         suppliedStages = inputs.stages.keySet().toSet()
-        selections = inputs.selections
         inputs.dimensions.each { dim, choices -> dimension(dim, choices) }
     }
 
@@ -55,11 +53,6 @@ class ExperimentBuilder {
     Map<String, StagePlan> compile() {
         def unknown = suppliedStages - templates.keySet()
         assertThat(unknown.isEmpty(), "Unknown YAML stages: ${unknown}")
-        selections.each { selection ->
-            selection.each { dim, label ->
-                assertThat(dimensions[dim]?.containsKey(label) == true, "Unknown selection: ${dim}=${label}")
-            }
-        }
-        new DagCompiler(dimensions, templates, bindings, selections).compile()
+        new DagCompiler(dimensions, templates, bindings).compile()
     }
 }

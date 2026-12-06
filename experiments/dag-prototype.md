@@ -1,6 +1,6 @@
 # Workflow-defined experiment DAG
 
-The opt-in prototype takes a map of stage IDs to input maps. The workflow registers those IDs, adds its own stages or dimensions, and binds consumer input roles to producer stage IDs. The YAML may supply named dimension choices, whole-value references including record fields, and a union of selections. Stage declaration order is irrelevant. To repeat identical tool arguments, reference a repetition dimension alongside the options map.
+The opt-in prototype takes a map of stage IDs to input maps. The workflow registers those IDs, adds its own stages or dimensions, and binds consumer input roles to producer stage IDs. The YAML may supply named dimension choices and whole-value references including record fields. Stage declaration order is irrelevant. To repeat identical tool arguments, reference a repetition dimension alongside the options map.
 
 Run the guided example with an accessible Mt-KaHyPar checkout and METIS graph directory:
 

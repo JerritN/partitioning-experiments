@@ -34,6 +34,12 @@ workflow {
     def plan = b.compile()
     assert plan.sink.runs.size() == 4
     assert plan.build.runs.size() == 1
+    plan.filter.requestsFrom([(source): channel.fromList(plan.source.runs).map { run ->
+        tuple(run.key, run.inputs.path)
+    }]) { run, values -> tuple(run.key, values.graph[0]) }.toList().view { rows ->
+        assert rows.size() == 2 && rows.every { key, path -> key.choices.graph == path }
+        'Single-consumer projection passed'
+    }
     def joined = plan.sink.requestsWith([
         graph: channel.fromList(plan.source.runs).map { run -> tuple(run.key, run.inputs.path) },
         edges: channel.fromList(plan.filter.runs).map { run -> tuple(run.key, run.dependencies.graph) },

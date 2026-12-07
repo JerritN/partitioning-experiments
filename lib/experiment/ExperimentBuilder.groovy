@@ -52,6 +52,6 @@ class ExperimentBuilder {
     Map<String, StagePlan> compile() {
         def unknown = suppliedStages - templates.keySet()
         assertThat(unknown.isEmpty(), "Unknown YAML stages: ${unknown}")
-        new DagCompiler(dimensions, templates, bindings).compile()
+        new ExperimentPlanner(dimensions, templates, bindings).compile()
     }
 }

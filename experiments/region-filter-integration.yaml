@@ -1,0 +1,20 @@
+name: region-filter-integration-example
+dimensions:
+  filter_seed: [1, 2]
+  policy:
+    baseline: ignore
+    zero: natural_edge_contribute_zero
+
+stages:
+  graph: {path: italy.osm.graph}
+  filter:
+    options: {k: 8, seed: "${filter_seed}"}
+  partition:
+    options:
+      blocks: 8
+      seed: 1
+      threads: 1
+      preset_type: default
+      objective: cut
+      epsilon: 0.03
+      c_rating_edge_metadata: "${policy}"

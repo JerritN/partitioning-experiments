@@ -1,16 +1,13 @@
-include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
-include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
-include { REGION_FILTER } from '../modules/region_filter.nf'
-include { TAKE_COLUMNS } from '../modules/take_columns.nf'
-include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
-include { MEASURE_NATURAL_EDGE_CUTS } from '../subworkflows/measure_natural_edge_cuts.nf'
-include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
+include { GRAPH_STAGE } from '../subworkflows/graph_stage.nf'
+include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/build_stage.nf'
+include { REGION_FILTER_STAGE } from '../subworkflows/region_filter_stage.nf'
+include { MT_KAHYPAR_STAGE } from '../subworkflows/mt_kahypar_stage.nf'
+include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 
 params {
     experiment: String
     repository: String = "${params.repository_dir}/mt-kahypar"
     graph_dir: String
-    project_path: String
     build_threads: Integer
     region_filter_revision: String
     mt_kahypar_revision: String
@@ -18,118 +15,55 @@ params {
 
 workflow {
     main:
-    def experimentPath = "${params.project_path}/experiments/${params.experiment}"
-    def experimentFile = file(experimentPath, checkIfExists: true)
-    def document = experiment.ExperimentFile.read(experimentFile)
-    def definition = experiment.ExperimentParser.parse(document)
-    def experimentPlan = experiment.ExperimentPlanner.plan(definition)
+    def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
+    def inputs = experiment.dag.ExperimentInputs.read(experimentFile)
+    def builder = new experiment.dag.ExperimentBuilder(inputs)
+    def graph = builder.stage('graph', inputs.stage('graph'))
+    def filter = builder.stage('filter', inputs.stage('filter'))
+    def partition = builder.stage('partition', inputs.stage('partition'))
+    def filterBuild = builder.stage('build_filter', [revision: params.region_filter_revision] + inputs.stages.getOrDefault('build_filter', [:]))
+    def partitionBuild = builder.stage('build_partitioner',
+        [revision: params.mt_kahypar_revision] + inputs.stages.getOrDefault('build_partitioner', [:]))
 
-    experimentPlan.verifyStageSequence(['metis_graph', 'region_filter', 'mt_kahypar'])
-    def (graphStage, filterStage, partitionStage) = experimentPlan.stages
-    graphStage.checkInputs(required: [path: String])
-    filterStage.checkInputs(optional: [options: Map])
-    partitionStage.checkInputs(optional: [options: Map])
+    builder.bind(filter, graph: graph, executable: filterBuild)
+    builder.bind(partition, graph: graph, edges: filter, executable: partitionBuild)
+    def plan = builder.compile()
 
-    def graphDir = file(params.graph_dir)
-    def filesByPath = graphStage.runs.collectEntries { run ->
-        def name = run.inputs.path
-        def path = graphDir.resolve(name).normalize()
-        assert name.trim() && path.isFile() : "Missing graph for ${run.choices}: ${path}"
-        [(name): path]
-    }
-    def graphs = channel.fromList(graphStage.runs).map { run -> tuple(run.key, filesByPath[run.inputs.path]) }
+    GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
+    BUILD_FILTER(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
+    BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
+    def sources = [(graph): GRAPH_STAGE.out.graph, (filterBuild): BUILD_FILTER.out.binary,
+        (partitionBuild): BUILD_PARTITIONER.out.binary]
 
-    BUILD_PARTITIONING_TOOLS(params.repository, params.build_threads, [
-        region_filter: params.region_filter + [revision: params.region_filter_revision],
-        mt_kahypar: params.mt_kahypar + [revision: params.mt_kahypar_revision]
-    ])
-    def partitionBinary = BUILD_PARTITIONING_TOOLS.out.mt_kahypar.map { _commit, binary -> tuple(binary) }
-    def filterBinary = BUILD_PARTITIONING_TOOLS.out.region_filter.map { _commit, binary -> tuple(binary) }
-    def partitionCommit = BUILD_PARTITIONING_TOOLS.out.mt_kahypar.map { commit, _binary -> tuple(commit) }
-    def filterCommit = BUILD_PARTITIONING_TOOLS.out.region_filter.map { commit, _binary -> tuple(commit) }
+    REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
+    def partitions = plan[partition].requestsFrom(sources + [(filter): REGION_FILTER_STAGE.out.edges])
+    MT_KAHYPAR_STAGE(partitions)
+    def execution = workflow.sessionId.toString()
+    def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
+        definition_yaml: experimentFile.getText('UTF-8')]
+    def experimentTable = new database.Table(name: 'experiments')
+    experimentTable.addRow(execution, [:], experimentFields)
+    def graphs = new database.Table(name: 'graphs', identity: graph)
+    def filterBuilds = new database.Table(name: 'region_filter_builds', identity: filterBuild)
+    def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)
+    def filters = new database.Table(name: 'region_filter_runs', identity: filter)
+        .references('graph_id', graph, from: 'graph')
+        .references('build_id', filterBuild, from: 'executable')
+    def partitionRuns = new database.Table(name: 'mt_kahypar_runs', identity: partition)
+        .references('graph_id', graph, from: 'graph')
+        .references('build_id', partitionBuild, from: 'executable')
+        .references('filter_run_id', filter, from: 'edges')
 
-    def filterInputs = filterStage.withParentOutput(graphs)
-        .combine(filterBinary)
-        .map { run, graph, binary -> tuple(run.key, binary, graph, run.inputs.getOrDefault('options', [:])) }
-    REGION_FILTER(filterInputs)
-    TAKE_COLUMNS(REGION_FILTER.out.cut_edges, [1, 2])
-    def naturalEdges = TAKE_COLUMNS.out.output
-
-    def defaults = [file_format: 'metis', edge_metadata_type: 'natural_edge', c_rating_edge_metadata: 'ignore']
-    def optionsByRun = partitionStage.runs.collectEntries { run ->
-        def options = defaults + run.inputs.getOrDefault('options', [:])
-        assert options.file_format == 'metis' && options.edge_metadata_type == 'natural_edge' :
-            "Expected METIS input with natural-edge metadata for ${run.choices}"
-        [(run.key): options]
-    }
-    def partitionInputs = partitionStage.withParentOutput(naturalEdges)
-        .combine(partitionBinary)
-        .map { run, edges, binary ->
-            def filter = filterStage.runForKey(run.parentKey)
-            tuple(run.key, binary, filesByPath[graphStage.runForKey(filter.parentKey).inputs.path], [], edges, optionsByRun[run.key])
-        }
-    MT_KAHYPAR(partitionInputs)
-    def partitions = MT_KAHYPAR.out.partition
-    def partitionResults = MT_KAHYPAR.out.result
-
-    def partitionKeysByFilter = partitionStage.runs.groupBy { run -> run.parentKey }
-        .collectEntries { key, runs -> [(key): runs.collect { run -> run.key }] }
-    MEASURE_NATURAL_EDGE_CUTS(naturalEdges, partitions, partitionKeysByFilter)
-    def cutEdges = MEASURE_NATURAL_EDGE_CUTS.out.cut_edges
-    def totalEdges = MEASURE_NATURAL_EDGE_CUTS.out.total_edges
-
-    // IDs follow plan order and only identify runs inside this database.
-    def filterIds = filterStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
-    def partitionIds = partitionStage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
-
-    EXPERIMENT_TABLE(experimentPlan.name, experimentFile)
-
-    def graphTable = channel.fromList(filesByPath.entrySet().toList()).map { entry ->
-        groovy.json.JsonOutput.toJson([graph_id: entry.key] + util.FileUtils.metisCounts(entry.value))
-    }.collectFile(name: 'graphs.jsonl', newLine: true, sort: true)
-
-    def filtersTable = totalEdges
-        .combine(filterCommit)
-        .map { key, total, commit ->
-            def run = filterStage.runForKey(key)
-            def options = run.inputs.getOrDefault('options', [:])
-            def row = [
-                filter_run_id: filterIds[key],
-                experiment_id: 1,
-                graph_id: graphStage.runForKey(run.parentKey).inputs.path,
-                dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
-                region_filter_options: util.SqlPlotResult.sortedJson(options),
-                region_filter_k: options.k,
-                region_filter_u: options.U,
-                region_filter_commit: commit,
-                total_natural_edges: total
-            ]
-            groovy.json.JsonOutput.toJson(row)
-        }.collectFile(name: 'region_filter_runs.jsonl', newLine: true, sort: true)
-
-    def partitionsTable = partitionResults
-        .join(cutEdges, failOnDuplicate: true, failOnMismatch: true)
-        .combine(partitionCommit)
-        .map { key, result, cut, commit ->
-            def run = partitionStage.runForKey(key)
-            def filter = filterStage.runForKey(run.parentKey)
-            def options = optionsByRun[key]
-            def resultRow = util.SqlPlotResult.parse(result.text)
-            def row = util.SqlPlotResult.mergeFields(resultRow, [
-                partition_run_id: partitionIds[key],
-                filter_run_id: filterIds[filter.key],
-                dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
-                mt_kahypar_options: util.SqlPlotResult.sortedJson(options),
-                mt_kahypar_commit: commit,
-                natural_edges_cut: cut
-            ])
-            groovy.json.JsonOutput.toJson(row)
-        }.collectFile(name: 'region_filter_partition_runs.jsonl', newLine: true, sort: true)
-
-    WRITE_SQLITE_DATABASE(EXPERIMENT_TABLE.out.table.mix(graphTable, filtersTable, partitionsTable).toList())
+    WRITE_DATABASE(channel.value(experimentTable).mix(
+        graphs.collectRows(GRAPH_STAGE.out.rows),
+        filterBuilds.collectRows(BUILD_FILTER.out.rows),
+        partitionBuilds.collectRows(BUILD_PARTITIONER.out.rows),
+        filters.collectRows(REGION_FILTER_STAGE.out.rows),
+        partitionRuns.collectRows(MT_KAHYPAR_STAGE.out.rows)
+    ))
 
     publish:
-    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, experimentPlan.name) }
+    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
 }
 
 output {

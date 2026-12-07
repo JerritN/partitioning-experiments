@@ -10,17 +10,10 @@ class SqlPlotResult {
         decode(record) { name, value -> name in ['graph', 'algorithm'] ? value : parseNumberOrText(value) }
     }
 
-    /** Infer literal booleans and numeric fields, with optional text or boolean overrides. */
-    static Map parseTyped(String record, Map types = [:]) {
+    /** Infer literal booleans and numbers while preserving known identifiers as text. */
+    static Map parseTyped(String record) {
         decode(record) { name, value ->
-            def type = types.get(name)
-            if (type == String || name in ['graph', 'algorithm']) return value
-            if (type == Boolean) {
-                if (value.toLowerCase(Locale.ROOT) in ['true', '1']) return true
-                if (value.toLowerCase(Locale.ROOT) in ['false', '0']) return false
-                throw new IllegalArgumentException("Invalid boolean for ${name}: ${value}")
-            }
-            if (type != null) throw new IllegalArgumentException("Unsupported field type: ${type}")
+            if (name in ['graph', 'algorithm']) return value
             if (value.equalsIgnoreCase('true')) return true
             if (value.equalsIgnoreCase('false')) return false
             parseNumberOrText(value)

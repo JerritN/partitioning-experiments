@@ -18,7 +18,7 @@ def compare(old, new):
         "experiment": "SELECT experiment_id, name FROM experiments",
         "graphs": "SELECT graph_id, node_count, edge_count FROM graphs",
         "filters": """
-            SELECT experiment_id, graph_id, dimension_choices, region_filter_options,
+            SELECT graph_id, dimension_choices, region_filter_options,
                    region_filter_k, region_filter_u, region_filter_commit, total_natural_edges
             FROM region_filter_runs""",
         "partitions": """
@@ -30,7 +30,7 @@ def compare(old, new):
         "experiment": "SELECT id, name FROM experiments",
         "graphs": "SELECT path, node_count, edge_count FROM graphs",
         "filters": """
-            SELECT f.experiment_id, g.path, f.dimension_choices, f.region_filter_options,
+            SELECT g.path, f.dimension_choices, f.region_filter_options,
                    f.region_filter_k, f.region_filter_u, b.commit_sha, f.total_natural_edges
             FROM region_filter_runs f JOIN graphs g ON g.id = f.graph_id
             JOIN region_filter_builds b ON b.id = f.build_id""",

@@ -1,6 +1,5 @@
-package experiment.dag
+package experiment
 
-import experiment.ExperimentFile
 import java.nio.file.Path
 import static experiment.ExperimentSyntax.*
 import static util.Assertions.*

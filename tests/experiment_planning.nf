@@ -9,7 +9,7 @@ def expectInvalid(message, Closure action) {
 }
 
 workflow {
-    def cyclic = new experiment.dag.ExperimentBuilder('cycle')
+    def cyclic = new experiment.ExperimentBuilder('cycle')
     def a = cyclic.stage('a')
     def bStage = cyclic.stage('b')
     cyclic.bind(a, input: bStage)
@@ -17,12 +17,12 @@ workflow {
     expectInvalid('Cyclic') { cyclic.compile() }
 
     expectInvalid('selections') {
-        new experiment.dag.ExperimentInputs([name: 'unsupported', selections: [[:]]])
+        new experiment.ExperimentInputs([name: 'unsupported', selections: [[:]]])
     }
 
-    def inputs = new experiment.dag.ExperimentInputs([name: 'diamond', dimensions: [graph: ['a','b']],
+    def inputs = new experiment.ExperimentInputs([name: 'diamond', dimensions: [graph: ['a','b']],
         stages: [source: [path: '${graph}']]])
-    def b = new experiment.dag.ExperimentBuilder(inputs)
+    def b = new experiment.ExperimentBuilder(inputs)
     b.dimension('rep', [1,2])
     def sink = b.stage('sink', [rep: b.ref('rep')])
     def source = b.stage('source', inputs.stage('source'))

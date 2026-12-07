@@ -1,5 +1,5 @@
-include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.nf'
-include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
+include { SPLIT_EDGES_BY_PARTITION } from '../../modules/split_edges_by_partition.nf'
+include { MT_KAHYPAR } from '../../modules/mt_kahypar.nf'
 
 /**
  * Runs Mt-KaHyPar with optional edge guidance.  

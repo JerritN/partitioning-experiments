@@ -1,6 +1,5 @@
-package experiment.dag
+package experiment
 
-import experiment.DimensionReference
 import groovy.transform.TupleConstructor
 import static util.Assertions.*
 

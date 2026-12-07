@@ -1,4 +1,4 @@
-include { STREETVIZ } from '../modules/streetviz.nf'
+include { STREETVIZ } from '../../modules/streetviz.nf'
 
 // Group requests before joining so one file can satisfy multiple report specs.
 // An empty mark file is valid. A missing requested key is an error.

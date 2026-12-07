@@ -1,4 +1,4 @@
-include { BUILD_CMAKE_FROM_GIT } from './build_cmake_from_git.nf'
+include { BUILD_CMAKE_FROM_GIT } from '../build/build_cmake_from_git.nf'
 
 /**
  * Builds the configured tool at each planned revision.  

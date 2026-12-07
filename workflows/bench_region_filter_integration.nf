@@ -1,7 +1,7 @@
-include { GRAPH_STAGE } from '../subworkflows/graph_stage.nf'
-include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/build_stage.nf'
-include { REGION_FILTER_STAGE } from '../subworkflows/region_filter_stage.nf'
-include { MT_KAHYPAR_STAGE } from '../subworkflows/mt_kahypar_stage.nf'
+include { GRAPH_STAGE } from '../subworkflows/stages/graph_stage.nf'
+include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/stages/build_stage.nf'
+include { REGION_FILTER_STAGE } from '../subworkflows/stages/region_filter_stage.nf'
+include { MT_KAHYPAR_STAGE } from '../subworkflows/stages/mt_kahypar_stage.nf'
 include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 
 params {
@@ -16,8 +16,8 @@ params {
 workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
-    def inputs = experiment.dag.ExperimentInputs.read(experimentFile)
-    def builder = new experiment.dag.ExperimentBuilder(inputs)
+    def inputs = experiment.ExperimentInputs.read(experimentFile)
+    def builder = new experiment.ExperimentBuilder(inputs)
     def graph = builder.stage('graph', inputs.stage('graph'))
     def filter = builder.stage('filter', inputs.stage('filter'))
     def partition = builder.stage('partition', inputs.stage('partition'))

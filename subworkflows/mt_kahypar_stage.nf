@@ -1,3 +1,4 @@
+include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.nf'
 include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 
 /**
@@ -8,7 +9,7 @@ include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
  *
  * **Outputs**  
  * `partition`: (partition key, partition file).  
- * `rows`: (partition key, RESULT fields and partitioner metadata).  
+ * `rows`: (partition key, references, partitioner metadata including natural_edges_cut for guided runs).  
  */
 workflow MT_KAHYPAR_STAGE {
     take:
@@ -27,13 +28,25 @@ workflow MT_KAHYPAR_STAGE {
         tuple(run.key, inputs.executable[0], inputs.graph[0], [], inputs.edges ? inputs.edges[0] : [], opts)
     })
     metadata = prepared.map { run, inputs, opts ->
-        tuple(run.key, [mt_kahypar_options: util.SqlPlotResult.sortedJson(opts)])
+        tuple(run.key, run, inputs.edges ?: [], [mt_kahypar_options: util.SqlPlotResult.sortedJson(opts)])
     }
-    rows = metadata.join(MT_KAHYPAR.out.result, failOnDuplicate: true, failOnMismatch: true).map { key, row, result ->
-        tuple(key, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text), row))
-    }
+    completed = metadata.join(MT_KAHYPAR.out.result, failOnDuplicate: true, failOnMismatch: true)
+        .join(MT_KAHYPAR.out.partition, failOnDuplicate: true, failOnMismatch: true)
+        .map { key, run, edges, fields, result, partition ->
+            tuple(run, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text), fields), partition, edges)
+        }.branch { run, fields, partition, edges ->
+            guided: edges as boolean
+            plain: true
+        }
+    SPLIT_EDGES_BY_PARTITION(completed.guided.map { run, fields, partition, edges -> tuple(run.key, partition, edges[0]) })
+    guidedRows = completed.guided.map { run, fields, partition, edges -> tuple(run.key, run, fields) }
+        .join(SPLIT_EDGES_BY_PARTITION.out.between, failOnDuplicate: true, failOnMismatch: true)
+        .map { key, run, fields, cut ->
+            run.metadataRow(util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
+        }
+    plainRows = completed.plain.map { run, fields, partition, edges -> run.metadataRow(fields) }
 
     emit:
     partition = MT_KAHYPAR.out.partition
-    rows = rows
+    rows = guidedRows.mix(plainRows)
 }

@@ -2,8 +2,7 @@ include { GRAPH_STAGE } from '../subworkflows/graph_stage.nf'
 include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/build_stage.nf'
 include { REGION_FILTER_STAGE } from '../subworkflows/region_filter_stage.nf'
 include { MT_KAHYPAR_STAGE } from '../subworkflows/mt_kahypar_stage.nf'
-include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.nf'
-include { LOAD_SQLITE_DATABASE } from '../modules/load_sqlite_database.nf'
+include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 
 params {
     experiment: String
@@ -40,31 +39,32 @@ workflow {
     REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
     def partitions = plan[partition].requestsFrom(sources + [(filter): REGION_FILTER_STAGE.out.edges])
     MT_KAHYPAR_STAGE(partitions)
-    def edges = partitions.map { run, values -> tuple(run.key, values.edges[0]) }
-    SPLIT_EDGES_BY_PARTITION(MT_KAHYPAR_STAGE.out.partition.join(edges, failOnDuplicate: true, failOnMismatch: true))
-    def partitionRows = MT_KAHYPAR_STAGE.out.rows
-        .join(SPLIT_EDGES_BY_PARTITION.out.between, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, fields, cut ->
-            tuple(key, util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
-        }
-
     def execution = workflow.sessionId.toString()
     def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(execution, [:], experimentFields)
-    def databaseFiles = database.TableChannels.files([
-        channel.value(experimentTable),
-        plan[graph].table('graphs', GRAPH_STAGE.out.rows),
-        plan[filterBuild].table('region_filter_builds', BUILD_FILTER.out.rows),
-        plan[partitionBuild].table('mt_kahypar_builds', BUILD_PARTITIONER.out.rows),
-        plan[filter].table('region_filter_runs', REGION_FILTER_STAGE.out.rows, [graph: 'graph_id', executable: 'build_id']),
-        plan[partition].table('mt_kahypar_runs', partitionRows, [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'])
-    ])
-    LOAD_SQLITE_DATABASE(databaseFiles.schema, databaseFiles.tables)
+    def graphs = new database.Table(name: 'graphs', identity: graph)
+    def filterBuilds = new database.Table(name: 'region_filter_builds', identity: filterBuild)
+    def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)
+    def filters = new database.Table(name: 'region_filter_runs', identity: filter)
+        .references('graph_id', graph, from: 'graph')
+        .references('build_id', filterBuild, from: 'executable')
+    def partitionRuns = new database.Table(name: 'mt_kahypar_runs', identity: partition)
+        .references('graph_id', graph, from: 'graph')
+        .references('build_id', partitionBuild, from: 'executable')
+        .references('filter_run_id', filter, from: 'edges')
+
+    WRITE_DATABASE(channel.value(experimentTable).mix(
+        graphs.collectRows(GRAPH_STAGE.out.rows),
+        filterBuilds.collectRows(BUILD_FILTER.out.rows),
+        partitionBuilds.collectRows(BUILD_PARTITIONER.out.rows),
+        filters.collectRows(REGION_FILTER_STAGE.out.rows),
+        partitionRuns.collectRows(MT_KAHYPAR_STAGE.out.rows)
+    ))
 
     publish:
-    run_database = LOAD_SQLITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
+    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
 }
 
 output {

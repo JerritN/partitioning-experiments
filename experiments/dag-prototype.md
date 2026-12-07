@@ -25,7 +25,9 @@ def contents = database.DatabaseBuilder.build([runs, builds])
 
 `contents.schema` contains SQL and `contents.rows` maps each SQL table name to iterable JSONL records. A standalone table's `createStatement()` uses the target identity as a string by default. Pass a resolver when target SQL names differ. `jsonLines()` accepts a resolver of the form `{ tableIdentity, rowKey -> integerId }` for rows with references. DatabaseBuilder supplies both resolvers.
 
-The Nextflow adapter `TableChannels.collectRows(table, rows)` populates a table from a channel of row triples. `TableChannels.files(tableChannels)` writes schema and data files for the loader. For planned stages, `plan[stage].table(sqlName, measurements, roleToColumn)` supplies the dependency identities and keys. IDs follow insertion order and are local to the database. Compare runs across files using dimension choices, graph paths and revisions. Empty tables retain their ID and reference columns, and missing measurements read as NULL.
+Pipeline stages emit metadata triples `(run key, dependency keys by role, data fields)`. The partition stage includes `natural_edges_cut` for guided requests. Each workflow declares its SQL columns explicitly. For example, `.references('build_id', partitionBuild, from: 'executable')` reads the incoming `executable` dependency, resolves its key in the partitioner build table, and stores the ID in `build_id`. Omitting `from` uses the SQL column name as the incoming key.
+
+`table.collectRows(rows)` emits the populated table when the row channel closes, including when it is empty. Mix those outputs into one channel and pass it to `WRITE_DATABASE(tables)` to materialize the schema and JSONL files and load the SQLite database. IDs follow insertion order and are local to the database. Compare runs across files using dimension choices, graph paths and revisions. Empty tables retain their ID and reference columns, and missing measurements read as NULL.
 
 | Table | Contents and links |
 |---|---|

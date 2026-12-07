@@ -1,4 +1,4 @@
-include { LOAD_SQLITE_DATABASE } from '../modules/load_sqlite_database.nf'
+include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 
 def rejects(Closure action) {
     try {
@@ -15,18 +15,18 @@ workflow {
     def buildIdentity = [stage: 'compiler']
     def builds = new database.Table(name: 'builds', identity: buildIdentity)
     def runs = new database.Table(name: 'runs')
-        .references('build_id', buildIdentity)
+        .references('build_id', buildIdentity, from: 'compiler')
         .references('other_id', buildIdentity)
     assert runs.identity == 'runs'
     assert runs.createStatement().contains('REFERENCES "[stage:compiler]"(id)')
 
-    runs.addRow('first', [build_id: a, other_id: b], [cut: 1, partial: true])
+    runs.addRow('first', [compiler: a, other_id: b], [cut: 1, partial: true])
     assert rejects { runs.references('late', 'builds') }
     assert rejects { runs.addRow('second', [:], [cut: 2]) }
-    assert rejects { runs.addRow('second', [build_id: b, other_id: a], [build_id: 1]) }
-    runs.addRow('second', [build_id: b, other_id: a], [cut: 2])
+    assert rejects { runs.addRow('second', [compiler: b, other_id: a], [build_id: 1]) }
+    runs.addRow('second', [compiler: b, other_id: a], [cut: 2])
     assert runs.idFor('second') == 2
-    assert rejects { runs.addRow('first', [build_id: a, other_id: b], [:]) }
+    assert rejects { runs.addRow('first', [compiler: a, other_id: b], [:]) }
     assert rejects { runs.jsonLines().iterator().next() }
 
     builds.addRow(b, [:], [revision: 'b'])
@@ -37,10 +37,8 @@ workflow {
     assert new groovy.json.JsonSlurper().parseText(contents.rows.runs.iterator().next()).build_id == builds.idFor(a)
 
     def empty = new database.Table(name: 'empty_stage').references('build_id', buildIdentity)
-    def prepared = database.TableChannels.files([channel.value(runs), channel.value(builds),
-        database.TableChannels.collectRows(empty, channel.empty())])
-    LOAD_SQLITE_DATABASE(prepared.schema, prepared.tables)
-    CHECK_DATABASE(LOAD_SQLITE_DATABASE.out.database)
+    WRITE_DATABASE(channel.value(runs).mix(channel.value(builds), empty.collectRows(channel.empty())))
+    CHECK_DATABASE(WRITE_DATABASE.out.database)
 }
 
 process CHECK_DATABASE {

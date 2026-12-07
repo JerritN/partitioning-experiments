@@ -11,21 +11,6 @@ class StagePlan {
     final Map producers
     final List<StageRun> runs
 
-    /** Prepare stage metadata using producer stage identities for declared reference columns. */
-    def table(String name, measurements, Map links = [:]) {
-        def result = new database.Table(name: name, identity: id)
-        links.each { role, column ->
-            assertThat(producers.containsKey(role), "Unknown dependency ${id}.${role}")
-            result.references(column, producers[role])
-        }
-        def planned = Channel.fromList(runs).map { run -> [run.key, run] }
-        def rows = measurements.join(planned, failOnMismatch: true, failOnDuplicate: true).map { key, fields, run ->
-            def references = links.collectEntries { role, column -> [(column): run.dependencies[role]] }
-            [key, references, util.SqlPlotResult.mergeFields(fields, [dimension_choices: util.SqlPlotResult.sortedJson(run.choices)])]
-        }
-        database.TableChannels.collectRows(result, rows)
-    }
-
     /** Resolve declared roles from the workflow's registry of primary stage outputs. */
     def requestsFrom(Map outputs) {
         requestsWith(producers.collectEntries { role, producer ->

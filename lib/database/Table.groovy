@@ -6,6 +6,7 @@ import groovy.json.JsonOutput
 class Table {
     final String name
     final Object identity
+    private final Map columnsBySource = [:]
     private final Map targets = [:]
     private final Map ids = [:]
     private final List rows = []
@@ -19,11 +20,15 @@ class Table {
         assert identity != null : "Missing identity for ${name}"
     }
 
-    Table references(String column, Object targetIdentity) {
+    Table references(Map options = [:], String column, Object targetIdentity) {
         assert rows.empty : "Declare references before adding rows to ${name}"
         assert targetIdentity != null : "Missing reference target for ${name}.${column}"
         def lower = normalized(column)
         assert !spellings.containsKey(lower) : "Duplicate or reserved column: ${name}.${column}"
+        assert (options.keySet() - ['from']).isEmpty() : "Unknown reference options: ${options}"
+        def source = options.getOrDefault('from', column)
+        assert source instanceof String && source && !columnsBySource.containsKey(source) : "Invalid or duplicate reference source: ${source}"
+        columnsBySource[source] = column
         targets[column] = targetIdentity
         spellings[lower] = column
         this
@@ -31,8 +36,8 @@ class Table {
 
     void addRow(Object key, Map foreignKeys, Map data) {
         assert key != null && !ids.containsKey(key) : "Missing or duplicate key in ${name}: ${key}"
-        assert foreignKeys.keySet() == targets.keySet() && !foreignKeys.containsValue(null) :
-            "Expected references ${targets.keySet()} at ${name}[${key}]"
+        assert foreignKeys.keySet() == columnsBySource.keySet() && !foreignKeys.containsValue(null) :
+            "Expected references ${columnsBySource.keySet()} at ${name}[${key}]"
         def additions = [:]
         def observed = [:]
         data.each { column, value ->
@@ -45,9 +50,18 @@ class Table {
             observed[column] = ['TEXT', 'REAL', 'INTEGER'].find { it == type || it == types[column] } ?: ''
         }
         ids[key] = rows.size() + 1
-        rows << [key, new LinkedHashMap(foreignKeys), new LinkedHashMap(data)]
+        rows << [key, foreignKeys.collectEntries { source, value -> [(columnsBySource[source]): value] }, new LinkedHashMap(data)]
         types.putAll(observed)
         spellings.putAll(additions)
+    }
+
+    /** Emit this populated table once the (key, references, data) channel closes. */
+    def collectRows(channel) {
+        channel.reduce(this) { result, entry ->
+            assert entry instanceof List && entry.size() == 3 : "Expected (key, references, data) for ${name}"
+            result.addRow(entry[0], entry[1], entry[2])
+            result
+        }.ifEmpty { this }
     }
 
     int idFor(Object key) {

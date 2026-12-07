@@ -6,7 +6,7 @@
  *
  * **Outputs**  
  * `graph`: (run key, graph file).  
- * `rows`: (run key, graph path and counts).  
+ * `rows`: (run key, references, graph path and counts).  
  */
 workflow GRAPH_STAGE {
     take:
@@ -19,9 +19,9 @@ workflow GRAPH_STAGE {
         assert name instanceof String && name.trim() : "Expected a graph path for ${run.key}"
         def path = directory.resolve(name).normalize()
         assert path.isFile() : "Missing graph: ${path}"
-        tuple(run.key, name, path)
+        tuple(run, name, path)
     }
     emit:
-    graph = graphs.map { key, name, path -> tuple(key, path) }
-    rows = graphs.map { key, name, path -> tuple(key, [path: name] + util.FileUtils.metisCounts(path)) }
+    graph = graphs.map { run, name, path -> tuple(run.key, path) }
+    rows = graphs.map { run, name, path -> run.metadataRow([path: name] + util.FileUtils.metisCounts(path)) }
 }

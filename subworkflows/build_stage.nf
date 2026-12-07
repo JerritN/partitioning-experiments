@@ -8,7 +8,7 @@ include { BUILD_CMAKE_FROM_GIT } from './build_cmake_from_git.nf'
  *
  * **Outputs**  
  * `binary`: (build key, executable).  
- * `rows`: (build key, requested revision and resolved commit fields).  
+ * `rows`: (build key, references, requested revision and resolved commit fields).  
  */
 workflow BUILD_STAGE {
     take:
@@ -25,11 +25,11 @@ workflow BUILD_STAGE {
     })
 
     builds = BUILD_CMAKE_FROM_GIT.out.binary
-    revisions = requests.map { run, unused -> tuple(run.key, run.inputs.revision) }
+    revisions = requests.map { run, unused -> tuple(run.key, run) }
 
     emit:
     binary = builds.map { key, commit, file -> tuple(key, file) }
-    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { key, revision, commit, file ->
-        tuple(key, [requested_revision: revision, commit_sha: commit])
+    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { key, run, commit, file ->
+        run.metadataRow([requested_revision: run.inputs.revision, commit_sha: commit])
     }
 }

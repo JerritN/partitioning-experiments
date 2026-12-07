@@ -1,111 +1,36 @@
-# Linear experiment files
+# Partitioning benchmarks
 
-Pass a standalone YAML document with `--experiment`. Machine settings such as graph directories, compiler settings and tool revisions still come from Nextflow configuration or command-line flags. From the repository root, with your machine configuration and Python 3 (including sqlite3) on the task PATH, run the [Luxembourg example](luxembourg-rating-policies.yaml):
-
-```bash
-nextflow run workflows/bench_region_filter_integration.nf \
-  --experiment luxembourg-rating-policies.yaml \
-  --graph_dir "$HOME/data" \
-  -output-dir results/luxembourg-rating-policies
-```
-
-The example runs one RegionFilter run and shares its output across four rating policies with five Mt-KaHyPar runs each.
-
-## Defining experiments
-
-Give the experiment a `name` and list its `stages` in execution order. Each stage has a `tool`, an optional descriptive `id`, and an optional `inputs` map. Stage positions identify calls, so a chain can use a tool more than once. IDs supplied explicitly must be unique.
-
-Declare alternatives under `dimensions`. A list of scalar values uses each value as its own label. A map gives each choice an explicit label and value. Use a record as the value to couple different settings across tools:
-
-```yaml
-dimensions:
-  size:
-    small: {filter_k: 4, blocks: 8}
-    large: {filter_k: 8, blocks: 16}
-  policy: [ignore, skip_natural_edge]
-  run: [1, 2, 3]
-```
-
-Reference a dimension in a stage input with `${policy}` or a record field with `${size.filter_k}`. Put the reference in quotes when writing inline YAML maps. The reference occupies the whole value and preserves its type, including inside lists or nested maps. Supply literal options directly. For the example above, bind the filter's `k` to `${size.filter_k}` and the partitioner's `blocks` to `${size.blocks}` to keep the two settings paired.
-
-A dimension expands the first time a stage references it or lists it under `vary`. Later stages inherit that choice. Independent dimensions form a cross product. For three partition runs per filter output, add `vary: [run]` to the partition stage. For three independently repeated filter outputs, move it to the filter stage. For three partition runs under *each* repeated filter, declare two repetition dimensions and introduce one at each stage. Repetitions leave tool options, including seeds, as specified.
-
-Optional `selections` restrict which combinations run. Each entry matches choice labels, omitted dimensions are unrestricted, and overlapping entries contribute a run only once. For the dimensions above:
-
-```yaml
-selections:
-  - {size: small}
-  - {policy: ignore}
-```
-
-This runs both policies for the small size and only `ignore` for the large size. With a single graph and three partition repetitions, it creates two filter calls and nine partition calls.
-
-## Plan contract
-
-The workflow reads the experiment in three steps:
-
-```groovy
-def document = experiment.ExperimentFile.read(path)
-def definition = experiment.ExperimentParser.parse(document)
-def plan = experiment.ExperimentPlanner.plan(definition)
-plan.verifyStageSequence(['metis_graph', 'region_filter', 'mt_kahypar'])
-```
-
-`ExperimentFile` decodes YAML. `ExperimentParser` translates shorthand choices and reference strings into an `ExperimentDefinition` containing ordered `StageDefinition` objects. References in their input templates are `DimensionReference` values. Code can also construct these definitions directly using normalized choice maps. Definitions hold data, including each stage’s explicit `vary` list. The parser checks document shape, identifier syntax and choice label types. The planner checks selection labels before expansion, verifies explicit IDs and dimension use as it visits each stage, and reports unused dimensions after the last stage. Record fields are resolved only for selected choices.
-
-`ExperimentPlanner` expands that definition into an `Experiment` with a name and ordered `stages`. Each `PlannedStage` contains `PlannedRun` objects. Planning works entirely in memory. The workflow validates the supported stage sequence and adapts each run’s inputs to process requests.
-
-Each planned stage has `tool`, `id` (defaults to the tool name), and `runs`. Each run contains resolved `inputs`, inherited and newly bound choice labels in `choices`, an opaque `key`, and the immediate predecessor's `parentKey` (null for the first stage). Pass keys directly to Nextflow tuples and use them for equality and joins. Read dimension labels from the run’s `choices` field. Each upstream run appears once even when several children share it. The executing workflow connects named inputs and resolves graph paths before launching tools.
-
-## Plain Mt-KaHyPar benchmarks
-
-Use `workflows/bench_mt_kahypar.nf` for a `metis_graph → mt_kahypar` experiment. It builds the requested Mt-KaHyPar revision and records its resolved commit and requested options. See the [plain Italy experiment](plain-italy.yaml).
+Run either benchmark from the repository root with Nextflow DSL2 and Python 3 (including sqlite3) on the task PATH. Create `machine.config` in the root. Set `params.graph_dir` to the METIS graph directory and `params.repository_dir` to the directory containing the `mt-kahypar` checkout, or pass `--graph_dir` and `--repository` when launching.
 
 ```bash
-nextflow run workflows/bench_mt_kahypar.nf --experiment plain-italy.yaml --mt_kahypar_revision "$REFERENCE_SHA" -output-dir results/plain
+nextflow run workflows/bench_mt_kahypar.nf --experiment mt-kahypar.yaml
+nextflow run workflows/bench_region_filter_integration.nf --experiment region-filter-integration.yaml
 ```
 
-## Connecting planned stages in a workflow
+[Mt-KaHyPar](mt-kahypar.yaml) varies blocks and partition seed on one graph. [Region Filter integration](region-filter-integration.yaml) runs two filter seeds and applies both rating policies to each filter output. Both examples expect `italy.osm.graph`.
 
-Declare the input shape once per stage, for example `graphStage.checkInputs(required: [path: String])` or `partitionStage.checkInputs(optional: [options: Map])`. These checks apply to every resolved run. The workflow supplies defaults and reads the fields through `run.inputs`.
+## External experiment files
 
-Pass a channel of keyed tuples such as `(parentKey, graph, edges)` to `partitionStage.withParentOutput(filteredGraphs)`. It replaces the first element with the child run and preserves the remaining fields, yielding `(plannedChildRun, graph, edges)` in this example. Each child receives its parent's output once, including when several partition seeds share one filter run. Form the process request in the following `.map` using the child's opaque key. For a compound upstream key use `partitionStage.withParentOutput(filteredGraphs) { key -> key.run }`. Missing required parents and duplicate outputs are errors. An unused parent may emit an output.
+`--experiment` accepts an absolute path or a path relative to the Nextflow launch directory. A bare filename is also looked up in this examples directory if it is absent from the launch directory. If a batch wrapper changes directory before invoking Nextflow, pass the absolute YAML path computed before changing directory. Graph paths in the YAML resolve against `--graph_dir`.
 
+[Experiment definitions, results, and plot templates](https://github.com/JerritN/graph-partitioning-natural-edges) are maintained separately. Archived YAML files using an ordered stage list can be rerun with the benchmarks at [7ecbcd9](https://github.com/JerritN/partitioning-experiments/tree/7ecbcd9f8b86bbfed7d9890c6bac2152a5626226). To migrate a linear definition, key its stage input maps by the names below. Preserve dimension labels and represent repetitions by referencing the repetition dimension alongside the options map.
 
-## Benchmark outputs
+## Experiment format
 
-Both workflows publish `runs_<experiment-name>.sqlite` under `<output-dir>/<experiment-filename>/`.
+The workflow defines the dependency graph. Each YAML file supplies a name, optional dimensions, and a map of stage inputs. Both workflows use `graph` and `partition`; the guided workflow also uses `filter`. The build stages `build_partitioner` and `build_filter` accept an optional `revision` input, with defaults taken from Nextflow configuration.
 
-| Table | One row per | Direct references |
-| --- | --- | --- |
-| `experiments` | Execution, with `experiment_id`, `execution_uid`, `name`, `source_filename` and the original `definition_yaml` | |
-| `graphs` | Distinct declared METIS path (`graph_id`), with `node_count` and undirected `edge_count` from the input header | |
-| `mt_kahypar_runs` | Standalone partition | `experiment_id`, `graph_id` |
-| `region_filter_runs` | Filter execution | `experiment_id`, `graph_id` |
-| `region_filter_partition_runs` | Partition using a filter output | `filter_run_id` |
+Each dimension is a list of labels or a map of labels to values. Use whole-value references such as `${seed}` or `${size.blocks}` in a stage input. A stage runs once per combination of dimensions referenced by itself and its producers. A partition-only variation therefore reuses its graph, executable and filter output.
 
-Graph identity uses the path exactly as declared in the YAML. Paths relative to `graph_dir` are portable between machines. Use the same graph contents under that path when comparing databases. Both workflows write the shared tables and their own run tables. Each stage still records its selected dimensions, revision and requested options. Partition metrics come from the tool's RESULT record.
+## Results
 
-Each exported database has one local `experiment_id` (1). The execution UID is the Nextflow session ID. A fresh session gets a new UID. Resuming a session preserves its UID, including when the experiment definition or tool revisions change. Local integer IDs, including guided run IDs, only identify rows within a database. A future importer must remap these IDs and their references when combining files. The generic SQLite writer records these logical references as ordinary columns.
+Each benchmark publishes `runs_<experiment name>.sqlite`. The experiments table stores the source YAML. Graphs, builds and runs have database-local IDs. To compare independent executions, use paths, dimension choices and resolved commits.
 
-To measure the fraction of graph edges marked by the filter, average over the filter executions:
+Both workflows write `graphs`, `mt_kahypar_builds`, and `mt_kahypar_runs`. Guided runs also write `region_filter_builds` and `region_filter_runs`. Each partition references its graph and partitioner build. A guided partition additionally references its filter run and records `natural_edges_cut`. For example:
 
 ```sql
-SELECT f.graph_id, f.region_filter_k, COUNT(*) AS filters,
-       AVG(100.0 * f.total_natural_edges / NULLIF(g.edge_count, 0)) AS mean_pct_marked
-FROM region_filter_runs f JOIN graphs g USING (graph_id)
-GROUP BY f.graph_id, f.region_filter_k;
+SELECT g.path, b.commit_sha, p.cut, p.natural_edges_cut, f.total_natural_edges
+FROM mt_kahypar_runs AS p
+JOIN graphs AS g ON g.id = p.graph_id
+JOIN mt_kahypar_builds AS b ON b.id = p.build_id
+JOIN region_filter_runs AS f ON f.id = p.filter_run_id;
 ```
-
-To measure how many marked edges each partition cuts, join to its parent filter:
-
-```sql
-SELECT f.graph_id, p.k AS blocks, f.region_filter_k,
-       AVG(100.0 * p.natural_edges_cut / NULLIF(f.total_natural_edges, 0)) AS mean_pct_cut
-FROM region_filter_partition_runs p JOIN region_filter_runs f USING (filter_run_id)
-GROUP BY f.graph_id, f.region_filter_k, p.k;
-```
-
-The [plot examples](../plots/) use the new tables. The plain-versus-guided comparison matches graph, blocks, partition seed, epsilon, objective and preset across executions. Supply one reference per match; its thread count may differ from the guided run. Older databases with `runs`, `partition_runs` or `filter_runs` use the queries from their schema revision.
-
-Other workflows can call `WRITE_SQLITE_DATABASE` once with a collection of named `<table>.jsonl` files. Supply one nonempty JSON object of scalar values per row and at least one row per table. The writer inspects every row for columns, binds values in a transaction, and uses NULL for missing fields. JSON strings remain text; booleans and integers use INTEGER and floating-point values use REAL. Mixed numeric columns use REAL and mixed text/numeric columns use TEXT. Serialize nested options to a JSON string when they should occupy one TEXT column. The writer creates data tables only.

@@ -1,5 +1,5 @@
-include { BUILD_CMAKE_FROM_GIT } from '../subworkflows/build_cmake_from_git.nf'
-include { RENDER_GRAPH_REPORTS } from '../subworkflows/render_graph_reports.nf'
+include { BUILD_CMAKE_FROM_GIT } from '../subworkflows/build/build_cmake_from_git.nf'
+include { RENDER_GRAPH_REPORTS } from '../subworkflows/visualization/render_graph_reports.nf'
 include { SPLIT_COLUMNS } from '../modules/split_columns.nf'
 include { INDEX_ROWS } from '../modules/index_rows.nf'
 include { FILTER_ROWS_BY_BIT } from '../modules/filter_rows_by_bit.nf'

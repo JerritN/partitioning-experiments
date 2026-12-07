@@ -1,6 +1,6 @@
-include { REGION_FILTER } from '../modules/region_filter.nf'
-include { TAKE_COLUMNS } from '../modules/take_columns.nf'
-include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
+include { REGION_FILTER } from '../../modules/region_filter.nf'
+include { TAKE_COLUMNS } from '../../modules/take_columns.nf'
+include { MT_KAHYPAR } from '../../modules/mt_kahypar.nf'
 
 /**
  * Partitions graphs using the natural edges from the requested filter runs.  

@@ -1,5 +1,5 @@
-include { GIT_CHECKOUT } from '../modules/git_checkout.nf'
-include { CMAKE_BUILD } from '../modules/cmake_build.nf'
+include { GIT_CHECKOUT } from '../../modules/git_checkout.nf'
+include { CMAKE_BUILD } from '../../modules/cmake_build.nf'
 
 /**
  * Builds CMake targets from paired repository revisions and build options.  

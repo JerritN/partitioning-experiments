@@ -1,5 +1,5 @@
-include { REGION_FILTER } from '../modules/region_filter.nf'
-include { TAKE_COLUMNS } from '../modules/take_columns.nf'
+include { REGION_FILTER } from '../../modules/region_filter.nf'
+include { TAKE_COLUMNS } from '../../modules/take_columns.nf'
 
 /**
  * Extracts natural edges and records each filter run.  

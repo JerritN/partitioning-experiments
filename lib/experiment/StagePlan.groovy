@@ -1,4 +1,4 @@
-package experiment.dag
+package experiment
 
 import groovy.transform.TupleConstructor
 import nextflow.Channel

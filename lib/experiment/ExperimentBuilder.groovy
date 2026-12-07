@@ -1,6 +1,5 @@
-package experiment.dag
+package experiment
 
-import experiment.DimensionReference
 import static experiment.ExperimentSyntax.*
 import static util.Assertions.*
 

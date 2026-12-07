@@ -1,6 +1,6 @@
-include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build_partitioning_tools.nf'
-include { PARTITION_WITH_REGION_FILTER } from '../subworkflows/partition_with_region_filter.nf'
-include { RENDER_GRAPH_REPORTS } from '../subworkflows/render_graph_reports.nf'
+include { BUILD_PARTITIONING_TOOLS } from '../subworkflows/build/build_partitioning_tools.nf'
+include { PARTITION_WITH_REGION_FILTER } from '../subworkflows/visualization/partition_with_region_filter.nf'
+include { RENDER_GRAPH_REPORTS } from '../subworkflows/visualization/render_graph_reports.nf'
 include { APPEND_TO_ROWS } from '../modules/append_to_rows.nf'
 include { INDEX_ROWS } from '../modules/index_rows.nf'
 

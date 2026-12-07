@@ -20,16 +20,16 @@ workflow BUILD_STAGE {
     main:
     def options = [preset: tool.cmake_preset, target: tool.target, binary: tool.binary, threads: threads]
     if (tool.definitions != null) options.definitions = tool.definitions
-    BUILD_CMAKE_FROM_GIT(requests.map { run, unused ->
+    BUILD_CMAKE_FROM_GIT(requests.map { run, _unused ->
         tuple(run.key, repository, run.inputs.revision, options)
     })
 
     builds = BUILD_CMAKE_FROM_GIT.out.binary
-    revisions = requests.map { run, unused -> tuple(run.key, run) }
+    revisions = requests.map { run, _unused -> tuple(run.key, run) }
 
     emit:
-    binary = builds.map { key, commit, file -> tuple(key, file) }
-    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { key, run, commit, file ->
+    binary = builds.map { key, _commit, file -> tuple(key, file) }
+    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { _key, run, commit, _file ->
         run.metadataRow([requested_revision: run.inputs.revision, commit_sha: commit])
     }
 }

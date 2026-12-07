@@ -21,12 +21,12 @@ workflow REGION_FILTER_STAGE {
     })
     TAKE_COLUMNS(REGION_FILTER.out.cut_edges, [1, 2])
     edges = TAKE_COLUMNS.out.output
-    metadata = requests.map { run, inputs ->
+    metadata = requests.map { run, _inputs ->
         def opts = run.inputs.getOrDefault('options', [:])
         tuple(run.key, run, [region_filter_options: util.SqlPlotResult.sortedJson(opts), region_filter_k: opts.k,
             region_filter_u: opts.U])
     }
-    rows = metadata.join(edges, failOnDuplicate: true, failOnMismatch: true).map { key, run, row, edgeFile ->
+    rows = metadata.join(edges, failOnDuplicate: true, failOnMismatch: true).map { _key, run, row, edgeFile ->
         run.metadataRow(row + [total_natural_edges: util.FileUtils.countRows(edgeFile)])
     }
 

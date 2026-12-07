@@ -32,19 +32,19 @@ workflow MT_KAHYPAR_STAGE {
     }
     completed = metadata.join(MT_KAHYPAR.out.result, failOnDuplicate: true, failOnMismatch: true)
         .join(MT_KAHYPAR.out.partition, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, run, edges, fields, result, partition ->
+        .map { _key, run, edges, fields, result, partition ->
             tuple(run, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text), fields), partition, edges)
-        }.branch { run, fields, partition, edges ->
+        }.branch { _run, _fields, _partition, edges ->
             guided: edges as boolean
             plain: true
         }
-    SPLIT_EDGES_BY_PARTITION(completed.guided.map { run, fields, partition, edges -> tuple(run.key, partition, edges[0]) })
-    guidedRows = completed.guided.map { run, fields, partition, edges -> tuple(run.key, run, fields) }
+    SPLIT_EDGES_BY_PARTITION(completed.guided.map { run, _fields, partition, edges -> tuple(run.key, partition, edges[0]) })
+    guidedRows = completed.guided.map { run, fields, _partition, _edges -> tuple(run.key, run, fields) }
         .join(SPLIT_EDGES_BY_PARTITION.out.between, failOnDuplicate: true, failOnMismatch: true)
-        .map { key, run, fields, cut ->
+        .map { _key, run, fields, cut ->
             run.metadataRow(util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
         }
-    plainRows = completed.plain.map { run, fields, partition, edges -> run.metadataRow(fields) }
+    plainRows = completed.plain.map { run, fields, _partition, _edges -> run.metadataRow(fields) }
 
     emit:
     partition = MT_KAHYPAR.out.partition

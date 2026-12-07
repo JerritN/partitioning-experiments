@@ -21,7 +21,8 @@ workflow {
     def graph = builder.stage('graph', inputs.stage('graph'))
     def filter = builder.stage('filter', inputs.stage('filter'))
     def partition = builder.stage('partition', inputs.stage('partition'))
-    def filterBuild = builder.stage('build_filter', [revision: params.region_filter_revision] + inputs.stages.getOrDefault('build_filter', [:]))
+    def filterBuild = builder.stage('build_filter', 
+        [revision: params.region_filter_revision] + inputs.stages.getOrDefault('build_filter', [:]))
     def partitionBuild = builder.stage('build_partitioner',
         [revision: params.mt_kahypar_revision] + inputs.stages.getOrDefault('build_partitioner', [:]))
 
@@ -32,17 +33,23 @@ workflow {
     GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
     BUILD_FILTER(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
     BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
-    def sources = [(graph): GRAPH_STAGE.out.graph, (filterBuild): BUILD_FILTER.out.binary,
-        (partitionBuild): BUILD_PARTITIONER.out.binary]
+    def sources = [
+        (graph): GRAPH_STAGE.out.graph,
+        (filterBuild): BUILD_FILTER.out.binary,
+        (partitionBuild): BUILD_PARTITIONER.out.binary
+    ]
 
     REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
-    def partitions = plan[partition].requestsFrom(sources + [(filter): REGION_FILTER_STAGE.out.edges])
-    MT_KAHYPAR_STAGE(partitions)
+    sources += [(filter): REGION_FILTER_STAGE.out.edges]
+
+    MT_KAHYPAR_STAGE(plan[partition].requestsFrom(sources))
+
     def execution = workflow.sessionId.toString()
     def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(execution, [:], experimentFields)
+
     def graphs = new database.Table(name: 'graphs', identity: graph)
     def filterBuilds = new database.Table(name: 'region_filter_builds', identity: filterBuild)
     def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)

@@ -28,13 +28,14 @@ workflow {
     BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
     def sources = [(graph): GRAPH_STAGE.out.graph, (partitionBuild): BUILD_PARTITIONER.out.binary]
 
-    def partitions = plan[partition].requestsFrom(sources)
-    MT_KAHYPAR_STAGE(partitions)
+    MT_KAHYPAR_STAGE(plan[partition].requestsFrom(sources))
+
     def execution = workflow.sessionId.toString()
     def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(execution, [:], experimentFields)
+    
     def graphs = new database.Table(name: 'graphs', identity: graph)
     def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)
     def partitionRuns = new database.Table(name: 'mt_kahypar_runs', identity: partition)

@@ -3,7 +3,7 @@ include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 def rejects(Closure action) {
     try {
         action.call()
-    } catch (AssertionError expected) {
+    } catch (AssertionError _expected) {
         return true
     }
     return false

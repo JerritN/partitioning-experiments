@@ -2,9 +2,8 @@ include { GRAPH_STAGE } from '../subworkflows/graph_stage.nf'
 include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/build_stage.nf'
 include { REGION_FILTER_STAGE } from '../subworkflows/region_filter_stage.nf'
 include { MT_KAHYPAR_STAGE } from '../subworkflows/mt_kahypar_stage.nf'
-include { GUIDED_PARTITION_TABLE } from '../subworkflows/guided_partition_table.nf'
-include { EXPERIMENT_TABLE } from '../subworkflows/experiment_table.nf'
-include { WRITE_SQLITE_DATABASE } from '../modules/write_sqlite_database.nf'
+include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.nf'
+include { LOAD_SQLITE_DATABASE } from '../modules/load_sqlite_database.nf'
 
 params {
     experiment: String
@@ -14,10 +13,6 @@ params {
     build_threads: Integer
     region_filter_revision: String
     mt_kahypar_revision: String
-}
-
-def databaseIds(stage) {
-    stage.runs.withIndex().collectEntries { run, i -> [(run.key): i + 1] }
 }
 
 workflow {
@@ -36,25 +31,40 @@ workflow {
     builder.bind(partition, graph: graph, edges: filter, executable: partitionBuild)
     def plan = builder.compile()
 
-    GRAPH_STAGE(plan[graph], file(params.graph_dir))
-    BUILD_FILTER(plan[filterBuild], params.repository, params.region_filter, params.build_threads)
-    BUILD_PARTITIONER(plan[partitionBuild], params.repository, params.mt_kahypar, params.build_threads)
+    GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
+    BUILD_FILTER(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
+    BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
     def sources = [(graph): GRAPH_STAGE.out.graph, (filterBuild): BUILD_FILTER.out.binary,
         (partitionBuild): BUILD_PARTITIONER.out.binary]
 
-    def filterIds = databaseIds(plan[filter])
-    REGION_FILTER_STAGE(plan[filter].requestsFrom(sources), filterIds)
+    REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
     def partitions = plan[partition].requestsFrom(sources + [(filter): REGION_FILTER_STAGE.out.edges])
     MT_KAHYPAR_STAGE(partitions)
-    GUIDED_PARTITION_TABLE(partitions, MT_KAHYPAR_STAGE.out.partition, MT_KAHYPAR_STAGE.out.rows,
-        filterIds, databaseIds(plan[partition]))
+    def edges = partitions.map { run, values -> tuple(run.key, values.edges[0]) }
+    SPLIT_EDGES_BY_PARTITION(MT_KAHYPAR_STAGE.out.partition.join(edges, failOnDuplicate: true, failOnMismatch: true))
+    def partitionRows = MT_KAHYPAR_STAGE.out.rows
+        .join(SPLIT_EDGES_BY_PARTITION.out.between, failOnDuplicate: true, failOnMismatch: true)
+        .map { key, fields, cut ->
+            tuple(key, util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
+        }
 
-    EXPERIMENT_TABLE(inputs.name, experimentFile)
-    WRITE_SQLITE_DATABASE(EXPERIMENT_TABLE.out.table.mix(GRAPH_STAGE.out.table, REGION_FILTER_STAGE.out.table,
-        GUIDED_PARTITION_TABLE.out.table).toList())
+    def db = new database.ExperimentDatabase([execution_uid: workflow.sessionId.toString(), name: inputs.name,
+        source_filename: experimentFile.name, definition_yaml: experimentFile.getText('UTF-8')])
+    db.stage('graphs', plan[graph], GRAPH_STAGE.out.rows, [:], [path: 'TEXT', node_count: 'INTEGER', edge_count: 'INTEGER'])
+    def revisions = [requested_revision: 'TEXT', commit_sha: 'TEXT']
+    db.stage('region_filter_builds', plan[filterBuild], BUILD_FILTER.out.rows, [:], revisions)
+    db.stage('mt_kahypar_builds', plan[partitionBuild], BUILD_PARTITIONER.out.rows, [:], revisions)
+    db.stage('region_filter_runs', plan[filter], REGION_FILTER_STAGE.out.rows,
+        [graph: 'graph_id', executable: 'build_id'], [region_filter_k: 'INTEGER', region_filter_u: 'INTEGER',
+        total_natural_edges: 'INTEGER', region_filter_options: 'TEXT'])
+    db.stage('mt_kahypar_runs', plan[partition], partitionRows,
+        [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'],
+        [cut: 'INTEGER', natural_edges_cut: 'INTEGER', mt_kahypar_options: 'TEXT'])
+    def databaseFiles = db.compile()
+    LOAD_SQLITE_DATABASE(databaseFiles.schema, databaseFiles.tables)
 
     publish:
-    run_database = WRITE_SQLITE_DATABASE.out.database.map { db -> tuple(db, inputs.name) }
+    run_database = LOAD_SQLITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
 }
 
 output {

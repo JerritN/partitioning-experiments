@@ -7,6 +7,27 @@ class SqlPlotResult {
 
     /** Decode one Mt-KaHyPar record; tabs allow spaces inside field values. */
     static Map parse(String record) {
+        decode(record) { name, value -> name in ['graph', 'algorithm'] ? value : parseNumberOrText(value) }
+    }
+
+    /** Infer literal booleans and numeric fields, with optional text or boolean overrides. */
+    static Map parseTyped(String record, Map types = [:]) {
+        decode(record) { name, value ->
+            def type = types.get(name)
+            if (type == String || name in ['graph', 'algorithm']) return value
+            if (type == Boolean) {
+                if (value.toLowerCase(Locale.ROOT) in ['true', '1']) return true
+                if (value.toLowerCase(Locale.ROOT) in ['false', '0']) return false
+                throw new IllegalArgumentException("Invalid boolean for ${name}: ${value}")
+            }
+            if (type != null) throw new IllegalArgumentException("Unsupported field type: ${type}")
+            if (value.equalsIgnoreCase('true')) return true
+            if (value.equalsIgnoreCase('false')) return false
+            parseNumberOrText(value)
+        }
+    }
+
+    private static Map decode(String record, Closure convert) {
         def lines = record.readLines()
         if (lines.size() != 1 || !(lines[0] ==~ /RESULT[ \t].+/)) {
             throw new IllegalArgumentException('Expected one RESULT record')
@@ -22,7 +43,7 @@ class SqlPlotResult {
             if (!names.add(name.toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException("Duplicate RESULT field: ${name}")
             }
-            fields[name] = name in ['graph', 'algorithm'] ? value : parseNumberOrText(value)
+            fields[name] = convert(name, value)
         }
         return fields
     }

@@ -4,14 +4,15 @@ include { BUILD_CMAKE_FROM_GIT } from './build_cmake_from_git.nf'
  * Builds the configured tool at each planned revision.  
  *
  * **Inputs**  
- * `stage`, `repository`, `tool`, `threads`: Build plan, checkout, CMake settings and parallelism.  
+ * `requests`, `repository`, `tool`, `threads`: Build plan, checkout, CMake settings and parallelism.  
  *
  * **Outputs**  
- * `binary`: (build key, resolved commit, executable).  
+ * `binary`: (build key, executable).  
+ * `rows`: (build key, requested revision and resolved commit fields).  
  */
 workflow BUILD_STAGE {
     take:
-    stage
+    requests
     repository
     tool
     threads
@@ -19,10 +20,16 @@ workflow BUILD_STAGE {
     main:
     def options = [preset: tool.cmake_preset, target: tool.target, binary: tool.binary, threads: threads]
     if (tool.definitions != null) options.definitions = tool.definitions
-    BUILD_CMAKE_FROM_GIT(stage.requestsWith().map { run, unused ->
+    BUILD_CMAKE_FROM_GIT(requests.map { run, unused ->
         tuple(run.key, repository, run.inputs.revision, options)
     })
 
+    builds = BUILD_CMAKE_FROM_GIT.out.binary
+    revisions = requests.map { run, unused -> tuple(run.key, run.inputs.revision) }
+
     emit:
-    binary = BUILD_CMAKE_FROM_GIT.out.binary
+    binary = builds.map { key, commit, file -> tuple(key, file) }
+    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { key, revision, commit, file ->
+        tuple(key, [requested_revision: revision, commit_sha: commit])
+    }
 }

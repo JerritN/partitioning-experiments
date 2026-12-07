@@ -24,14 +24,13 @@ workflow MT_KAHYPAR_STAGE {
         tuple(run, inputs, opts)
     }
     MT_KAHYPAR(prepared.map { run, inputs, opts ->
-        tuple(run.key, inputs.executable[1], inputs.graph[1], [], inputs.edges ? inputs.edges[0] : [], opts)
+        tuple(run.key, inputs.executable[0], inputs.graph[0], [], inputs.edges ? inputs.edges[0] : [], opts)
     })
     metadata = prepared.map { run, inputs, opts ->
-        tuple(run.key, [dimension_choices: util.SqlPlotResult.sortedJson(run.choices),
-            mt_kahypar_options: util.SqlPlotResult.sortedJson(opts), mt_kahypar_commit: inputs.executable[0]])
+        tuple(run.key, [mt_kahypar_options: util.SqlPlotResult.sortedJson(opts)])
     }
     rows = metadata.join(MT_KAHYPAR.out.result, failOnDuplicate: true, failOnMismatch: true).map { key, row, result ->
-        tuple(key, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parse(result.text), row))
+        tuple(key, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text, [coarsening_use_two_hop: Boolean]), row))
     }
 
     emit:

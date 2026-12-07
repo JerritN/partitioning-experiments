@@ -10,7 +10,11 @@ nextflow run workflows/prototype_dag.nf \
     --repository /path/to/mt-kahypar --graph_dir /path/to/graphs
 ```
 
-The guided workflow publishes `runs_<experiment name>.sqlite` with an `experiments` table and one table per stage. Every stage emits keyed artifacts and keyed maps of fields. `ExperimentDatabase.stage(table, plan, rows, links, columns)` assigns integer IDs in plan order and resolves each dependency role to a foreign key. Its generated schema and JSONL rows are loaded together in one transaction. Booleans are stored as SQLite integers. Declared columns keep their types even in an empty table. Additional RESULT columns are inferred across revisions and missing fields read as NULL.
+The guided workflow publishes `runs_<experiment name>.sqlite` with an `experiments` table and one table per stage. The workflow supplies the experiment row and registers each stage's metadata as a table.
+
+`new database.Table(rows, foreignTables)` accepts a channel of `(key, fields)` and an optional map from column name to target table name. A reference field contains the target row's original key, which can be a structured run key. Each table collects its rows in memory, assigns integer IDs in arrival order, and builds its own index. IDs are local to the database. Compare runs across files using dimension choices, graph paths and revisions.
+
+`DatabaseBuilder.table(name, table)` registers a table. Calling `build()` connects its reference columns to the target indexes and returns the schema and JSONL files for the SQLite loader. The table infers data columns from observed fields. An empty table retains its ID and reference columns. Absent fields read as NULL. Literal booleans and numeric RESULT values are parsed before table assembly, and numeric 0 and 1 retain their integer type.
 
 | Table | Contents and links |
 |---|---|
@@ -27,7 +31,7 @@ For a comparison against the linear benchmark, use `two-hop-guidance-road.yaml` 
 python3 tests/check_guided_migration.py linear/runs_two-hop-guidance-road.sqlite dag/runs_two-hop-guidance-road.sqlite
 ```
 
-The check checks foreign keys and compares graph counts, filter and partition measurements by dimension choice, and the query from the rating-policy plot. It expects single-threaded runs and data for that plot (Italy, two-hop enabled, filter k=8 and a positive baseline cut). Execution IDs, source YAML and elapsed times vary between runs.
+The comparison checks foreign keys and compares graph counts, filter and partition measurements by dimension choice, and the query from the rating-policy plot. It expects single-threaded runs and data for that plot (Italy, two-hop enabled, filter k=8 and a positive baseline cut). Execution IDs, source YAML and elapsed times vary between runs.
 
 ## Planning and execution
 

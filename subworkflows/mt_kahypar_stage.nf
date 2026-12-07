@@ -30,7 +30,7 @@ workflow MT_KAHYPAR_STAGE {
         tuple(run.key, [mt_kahypar_options: util.SqlPlotResult.sortedJson(opts)])
     }
     rows = metadata.join(MT_KAHYPAR.out.result, failOnDuplicate: true, failOnMismatch: true).map { key, row, result ->
-        tuple(key, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text, [coarsening_use_two_hop: Boolean]), row))
+        tuple(key, util.SqlPlotResult.mergeFields(util.SqlPlotResult.parseTyped(result.text), row))
     }
 
     emit:

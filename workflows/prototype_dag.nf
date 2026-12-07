@@ -15,6 +15,19 @@ params {
     mt_kahypar_revision: String
 }
 
+// Adapt planned runs to ordinary table rows. Each role names the producer of a reference field.
+def stageTable(stage, measurements, tableNames, Map links = [:]) {
+    def targets = links.collectEntries { role, column -> [(column): tableNames[stage.producers[role]]] }
+    def planned = channel.fromList(stage.runs).map { run ->
+        def fields = links.collectEntries { role, column -> [(column): run.dependencies[role]] }
+        tuple(run.key, fields + [dimension_choices: util.SqlPlotResult.sortedJson(run.choices)])
+    }
+    def rows = measurements.join(planned, failOnMismatch: true, failOnDuplicate: true).map { key, facts, fields ->
+        tuple(key, util.SqlPlotResult.mergeFields(facts, fields))
+    }
+    return new database.Table(rows, targets)
+}
+
 workflow {
     main:
     def experimentFile = file("${params.project_path}/experiments/${params.experiment}", checkIfExists: true)
@@ -48,19 +61,21 @@ workflow {
             tuple(key, util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
         }
 
-    def db = new database.ExperimentDatabase([execution_uid: workflow.sessionId.toString(), name: inputs.name,
-        source_filename: experimentFile.name, definition_yaml: experimentFile.getText('UTF-8')])
-    db.stage('graphs', plan[graph], GRAPH_STAGE.out.rows, [:], [path: 'TEXT', node_count: 'INTEGER', edge_count: 'INTEGER'])
-    def revisions = [requested_revision: 'TEXT', commit_sha: 'TEXT']
-    db.stage('region_filter_builds', plan[filterBuild], BUILD_FILTER.out.rows, [:], revisions)
-    db.stage('mt_kahypar_builds', plan[partitionBuild], BUILD_PARTITIONER.out.rows, [:], revisions)
-    db.stage('region_filter_runs', plan[filter], REGION_FILTER_STAGE.out.rows,
-        [graph: 'graph_id', executable: 'build_id'], [region_filter_k: 'INTEGER', region_filter_u: 'INTEGER',
-        total_natural_edges: 'INTEGER', region_filter_options: 'TEXT'])
-    db.stage('mt_kahypar_runs', plan[partition], partitionRows,
-        [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'],
-        [cut: 'INTEGER', natural_edges_cut: 'INTEGER', mt_kahypar_options: 'TEXT'])
-    def databaseFiles = db.compile()
+    def names = [(graph): 'graphs', (filterBuild): 'region_filter_builds', (partitionBuild): 'mt_kahypar_builds',
+        (filter): 'region_filter_runs', (partition): 'mt_kahypar_runs']
+    def db = new database.DatabaseBuilder()
+    def execution = workflow.sessionId.toString()
+    def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
+        definition_yaml: experimentFile.getText('UTF-8')]
+    db.table('experiments', new database.Table(channel.of(tuple(execution, experimentFields))))
+    db.table(names[graph], stageTable(plan[graph], GRAPH_STAGE.out.rows, names))
+    db.table(names[filterBuild], stageTable(plan[filterBuild], BUILD_FILTER.out.rows, names))
+    db.table(names[partitionBuild], stageTable(plan[partitionBuild], BUILD_PARTITIONER.out.rows, names))
+    db.table(names[filter], stageTable(plan[filter], REGION_FILTER_STAGE.out.rows, names,
+        [graph: 'graph_id', executable: 'build_id']))
+    db.table(names[partition], stageTable(plan[partition], partitionRows, names,
+        [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id']))
+    def databaseFiles = db.build()
     LOAD_SQLITE_DATABASE(databaseFiles.schema, databaseFiles.tables)
 
     publish:

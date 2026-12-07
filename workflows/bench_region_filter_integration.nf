@@ -1,5 +1,5 @@
 include { GRAPH_STAGE } from '../subworkflows/stages/graph_stage.nf'
-include { BUILD_STAGE as BUILD_FILTER; BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/stages/build_stage.nf'
+include { BUILD_STAGE as BUILD_FILTER_STAGE; BUILD_STAGE as BUILD_PARTITIONER_STAGE } from '../subworkflows/stages/build_stage.nf'
 include { REGION_FILTER_STAGE } from '../subworkflows/stages/region_filter_stage.nf'
 include { MT_KAHYPAR_STAGE } from '../subworkflows/stages/mt_kahypar_stage.nf'
 include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
@@ -31,12 +31,12 @@ workflow {
     def plan = builder.compile()
 
     GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
-    BUILD_FILTER(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
-    BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
+    BUILD_FILTER_STAGE(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
+    BUILD_PARTITIONER_STAGE(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
     def sources = [
         (graph): GRAPH_STAGE.out.graph,
-        (filterBuild): BUILD_FILTER.out.binary,
-        (partitionBuild): BUILD_PARTITIONER.out.binary
+        (filterBuild): BUILD_FILTER_STAGE.out.binary,
+        (partitionBuild): BUILD_PARTITIONER_STAGE.out.binary
     ]
 
     REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
@@ -63,8 +63,8 @@ workflow {
 
     WRITE_DATABASE(channel.value(experimentTable).mix(
         graphs.collectRows(GRAPH_STAGE.out.rows),
-        filterBuilds.collectRows(BUILD_FILTER.out.rows),
-        partitionBuilds.collectRows(BUILD_PARTITIONER.out.rows),
+        filterBuilds.collectRows(BUILD_FILTER_STAGE.out.rows),
+        partitionBuilds.collectRows(BUILD_PARTITIONER_STAGE.out.rows),
         filters.collectRows(REGION_FILTER_STAGE.out.rows),
         partitionRuns.collectRows(MT_KAHYPAR_STAGE.out.rows)
     ))

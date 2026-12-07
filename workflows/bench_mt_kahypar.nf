@@ -1,5 +1,5 @@
 include { GRAPH_STAGE } from '../subworkflows/stages/graph_stage.nf'
-include { BUILD_STAGE as BUILD_PARTITIONER } from '../subworkflows/stages/build_stage.nf'
+include { BUILD_STAGE as BUILD_PARTITIONER_STAGE } from '../subworkflows/stages/build_stage.nf'
 include { MT_KAHYPAR_STAGE } from '../subworkflows/stages/mt_kahypar_stage.nf'
 include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
 
@@ -25,8 +25,8 @@ workflow {
     def plan = builder.compile()
 
     GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
-    BUILD_PARTITIONER(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
-    def sources = [(graph): GRAPH_STAGE.out.graph, (partitionBuild): BUILD_PARTITIONER.out.binary]
+    BUILD_PARTITIONER_STAGE(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
+    def sources = [(graph): GRAPH_STAGE.out.graph, (partitionBuild): BUILD_PARTITIONER_STAGE.out.binary]
 
     MT_KAHYPAR_STAGE(plan[partition].requestsFrom(sources))
 
@@ -35,7 +35,7 @@ workflow {
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(execution, [:], experimentFields)
-    
+
     def graphs = new database.Table(name: 'graphs', identity: graph)
     def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)
     def partitionRuns = new database.Table(name: 'mt_kahypar_runs', identity: partition)
@@ -44,7 +44,7 @@ workflow {
 
     WRITE_DATABASE(channel.value(experimentTable).mix(
         graphs.collectRows(GRAPH_STAGE.out.rows),
-        partitionBuilds.collectRows(BUILD_PARTITIONER.out.rows),
+        partitionBuilds.collectRows(BUILD_PARTITIONER_STAGE.out.rows),
         partitionRuns.collectRows(MT_KAHYPAR_STAGE.out.rows)
     ))
 

@@ -7,6 +7,17 @@ import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
 
 class ExperimentFile {
+    /** Resolve explicit paths at launch; fall back to bundled examples only for a bare name. */
+    static Path resolve(String argument, Path launchDirectory, Path examplesDirectory) {
+        Path input = Path.of(argument)
+        Path path = launchDirectory.resolve(input).normalize()
+        if (!Files.exists(path) && !input.isAbsolute() && input.parent == null) {
+            path = examplesDirectory.resolve(input)
+        }
+        if (!Files.isRegularFile(path)) throw new IllegalArgumentException("Experiment file not found: ${path}")
+        path
+    }
+
     static Map read(Path path) {
         try {
             def settings = new LoaderOptions()

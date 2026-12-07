@@ -1,0 +1,15 @@
+name: mt-kahypar-example
+dimensions:
+  blocks: [8, 16]
+  partition_seed: [1, 2]
+
+stages:
+  graph: {path: italy.osm.graph}
+  partition:
+    options:
+      blocks: "${blocks}"
+      seed: "${partition_seed}"
+      threads: 1
+      preset_type: default
+      objective: cut
+      epsilon: 0.03

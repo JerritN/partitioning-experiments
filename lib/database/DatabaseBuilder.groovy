@@ -1,27 +1,20 @@
 package database
 
-/** Assemble a database from channels that each emit one already prepared Table. */
+/** Resolve logical table and row identities for a collection of populated tables. */
 class DatabaseBuilder {
-    static Map build(List tableChannels) {
-        assert tableChannels : 'Provide at least one prepared table'
-        def prepared = tableChannels.inject(nextflow.Channel.empty()) { all, tables -> all.mix(tables) }
-        def indexes = prepared.toList().map { tables ->
-            def byName = tables.collectEntries { table -> [(table.name): table.index] }
-            assert byName.size() == tables.size() : "Duplicate table name among ${tables*.name}"
-            tables.each { table ->
-                def unknown = table.foreignTables.values().toSet() - byName.keySet()
-                assert unknown.isEmpty() : "Unknown target tables in ${table.name}: ${unknown}"
-            }
-            byName
+    static Map build(List<Table> tables) {
+        assert tables : 'Provide at least one table'
+        def byIdentity = tables.collectEntries { table -> [(table.identity): table] }
+        assert byIdentity.size() == tables.size() : "Duplicate table identities: ${tables*.identity}"
+        assert tables*.name.toSet().size() == tables.size() : "Duplicate SQL names: ${tables*.name}"
+        def target = { identity ->
+            assert byIdentity.containsKey(identity) : "Unknown table identity: ${identity}"
+            byIdentity[identity]
         }
-        def schema = prepared.map { table -> table.schema }
-            .collectFile(name: 'schema.sql', sort: true, newLine: true)
-        def files = prepared.combine(indexes).flatMap { table, targets ->
-            def filename = "${table.name}.jsonl".toString()
-            def lines = table.writeRows(targets)
-            // An empty table still needs a zero-byte JSONL file for the loader.
-            (lines ?: ['']).collect { line -> [filename, line] }
-        }.collectFile(sort: false).toList()
-        [schema: schema, tables: files]
+        def statements = tables.collect { table -> table.createStatement { identity -> target(identity).name } }
+        def lines = tables.collectEntries { table ->
+            [(table.name): table.jsonLines { identity, key -> target(identity).idFor(key) }]
+        }
+        [schema: statements.join('\n') + '\n', rows: lines]
     }
 }

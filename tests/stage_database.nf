@@ -1,21 +1,44 @@
 include { LOAD_SQLITE_DATABASE } from '../modules/load_sqlite_database.nf'
 
+def rejects(Closure action) {
+    try {
+        action.call()
+    } catch (AssertionError expected) {
+        return true
+    }
+    return false
+}
+
 workflow {
     def a = [revision: 'a']
     def b = [revision: 'b']
-    def builds = channel.of(tuple(b, [revision: 'b']), tuple(a, [revision: 'a']))
-    def rows = channel.of(tuple('first', [build_id: a, other_id: b, cut: 1, partial: true]),
-        tuple('second', [build_id: b, other_id: a, cut: 2]))
-    def runsTable = database.TableBuilder.build('runs', rows, [build_id: 'builds', other_id: 'builds'])
-    def buildsTable = database.TableBuilder.build('builds', builds)
-    def emptyTable = database.TableBuilder.build('empty_stage', channel.empty(), [build_id: 'builds'])
-    buildsTable.view { table ->
-        assert table instanceof database.Table
-        assert table.index == [(b): 1, (a): 2]
-        assert table.writeRows([:]).size() == 2
-        'Prepared build table checked'
-    }
-    def prepared = database.DatabaseBuilder.build([runsTable, buildsTable, emptyTable])
+    def buildIdentity = [stage: 'compiler']
+    def builds = new database.Table(name: 'builds', identity: buildIdentity)
+    def runs = new database.Table(name: 'runs')
+        .references('build_id', buildIdentity)
+        .references('other_id', buildIdentity)
+    assert runs.identity == 'runs'
+    assert runs.createStatement().contains('REFERENCES "[stage:compiler]"(id)')
+
+    runs.addRow('first', [build_id: a, other_id: b], [cut: 1, partial: true])
+    assert rejects { runs.references('late', 'builds') }
+    assert rejects { runs.addRow('second', [:], [cut: 2]) }
+    assert rejects { runs.addRow('second', [build_id: b, other_id: a], [build_id: 1]) }
+    runs.addRow('second', [build_id: b, other_id: a], [cut: 2])
+    assert runs.idFor('second') == 2
+    assert rejects { runs.addRow('first', [build_id: a, other_id: b], [:]) }
+    assert rejects { runs.jsonLines().iterator().next() }
+
+    builds.addRow(b, [:], [revision: 'b'])
+    builds.addRow(a, [:], [revision: 'a'])
+    assert builds.jsonLines().toList().size() == 2
+    def contents = database.DatabaseBuilder.build([runs, builds])
+    assert contents.schema.contains('REFERENCES "builds"(id)')
+    assert new groovy.json.JsonSlurper().parseText(contents.rows.runs.iterator().next()).build_id == builds.idFor(a)
+
+    def empty = new database.Table(name: 'empty_stage').references('build_id', buildIdentity)
+    def prepared = database.TableChannels.files([channel.value(runs), channel.value(builds),
+        database.TableChannels.collectRows(empty, channel.empty())])
     LOAD_SQLITE_DATABASE(prepared.schema, prepared.tables)
     CHECK_DATABASE(LOAD_SQLITE_DATABASE.out.database)
 }

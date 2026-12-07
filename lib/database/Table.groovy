@@ -1,27 +1,100 @@
 package database
 
 import groovy.json.JsonOutput
-import groovy.transform.TupleConstructor
 
-/** Collected rows, their local IDs and the SQL definition inferred by TableBuilder. */
-@TupleConstructor
+/** In-memory rows with opaque keys and database-local integer IDs. */
 class Table {
     final String name
-    final List entries
-    final Map index
-    final Map foreignTables
-    final String schema
+    final Object identity
+    private final Map targets = [:]
+    private final Map ids = [:]
+    private final List rows = []
+    private final Map types = new TreeMap()
+    private final Map spellings = [id: 'id']
 
-    /** Emit this table's JSONL records after resolving its reference columns. */
-    List<String> writeRows(Map indexes) {
-        entries.collect { key, fields ->
-            def row = [id: index[key]] + fields
-            foreignTables.each { column, target ->
-                def id = indexes[target][fields[column]]
-                assert id != null : "Unknown ${target} key ${fields[column]} at ${name}[${key}].${column}"
-                row[column] = id
-            }
-            JsonOutput.toJson(row) + '\n'
+    Table(Map options) {
+        name = options.name
+        identity = options.getOrDefault('identity', name)
+        assert name ==~ /[a-z][a-z0-9_]*/ && !name.startsWith('sqlite_') : "Invalid table name: ${name}"
+        assert identity != null : "Missing identity for ${name}"
+    }
+
+    Table references(String column, Object targetIdentity) {
+        assert rows.empty : "Declare references before adding rows to ${name}"
+        assert targetIdentity != null : "Missing reference target for ${name}.${column}"
+        def lower = normalized(column)
+        assert !spellings.containsKey(lower) : "Duplicate or reserved column: ${name}.${column}"
+        targets[column] = targetIdentity
+        spellings[lower] = column
+        this
+    }
+
+    void addRow(Object key, Map foreignKeys, Map data) {
+        assert key != null && !ids.containsKey(key) : "Missing or duplicate key in ${name}: ${key}"
+        assert foreignKeys.keySet() == targets.keySet() && !foreignKeys.containsValue(null) :
+            "Expected references ${targets.keySet()} at ${name}[${key}]"
+        def additions = [:]
+        def observed = [:]
+        data.each { column, value ->
+            def lower = normalized(column)
+            def existing = spellings[lower] ?: additions[lower]
+            assert lower != 'id' && !targets.containsKey(column) && (existing == null || existing == column) :
+                "Conflicting column: ${name}.${column}"
+            additions[lower] = column
+            def type = affinity(value)
+            observed[column] = ['TEXT', 'REAL', 'INTEGER'].find { it == type || it == types[column] } ?: ''
         }
+        ids[key] = rows.size() + 1
+        rows << [key, new LinkedHashMap(foreignKeys), new LinkedHashMap(data)]
+        types.putAll(observed)
+        spellings.putAll(additions)
+    }
+
+    int idFor(Object key) {
+        assert ids.containsKey(key) : "Unknown key in ${name}: ${key}"
+        ids[key]
+    }
+
+    String createStatement(Closure resolveTableName = { identity -> identity.toString() }) {
+        def columns = ['id INTEGER PRIMARY KEY']
+        targets.each { column, target ->
+            columns << "${quote(column)} INTEGER NOT NULL REFERENCES ${quote(resolveTableName(target))}(id)"
+        }
+        types.each { column, type -> columns << (type ? "${quote(column)} ${type}" : quote(column)) }
+        "CREATE TABLE ${quote(name)} (${columns.join(', ')});"
+    }
+
+    Iterable<String> jsonLines(Closure resolveRowId = null) {
+        return { ->
+            rows.stream().map { entry ->
+                def (key, foreignKeys, data) = entry
+                def fields = [id: idFor(key)] + data
+                foreignKeys.each { column, targetKey ->
+                    assert resolveRowId != null : "Missing row resolver for ${name}[${key}].${column}"
+                    fields[column] = resolveRowId(targets[column], targetKey)
+                    assert fields[column] instanceof Integer || fields[column] instanceof Long :
+                        "Expected an integer ID for ${name}[${key}].${column}"
+                }
+                JsonOutput.toJson(fields) + '\n'
+            }.iterator()
+        } as Iterable
+    }
+
+    private static String normalized(Object column) {
+        assert column instanceof String && column && !column.contains('\u0000') : "Invalid column: ${column}"
+        column.toLowerCase(Locale.ROOT)
+    }
+
+    private static String quote(String text) {
+        '"' + text.replace('"', '""') + '"'
+    }
+
+    private static String affinity(value) {
+        if (value == null) return ''
+        if (value instanceof Boolean || value instanceof Byte || value instanceof Short ||
+            value instanceof Integer || value instanceof Long) return 'INTEGER'
+        if (value instanceof Float || value instanceof Double || value instanceof BigDecimal) return 'REAL'
+        if (value instanceof CharSequence) return 'TEXT'
+        throw new IllegalArgumentException("Expected a scalar database field, got ${value.getClass().simpleName}")
     }
 }

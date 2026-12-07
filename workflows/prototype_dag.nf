@@ -15,19 +15,6 @@ params {
     mt_kahypar_revision: String
 }
 
-// Adapt planned runs to ordinary table rows. Each role names the producer of a reference field.
-def stageTable(stage, measurements, tableNames, Map links = [:]) {
-    def targets = links.collectEntries { role, column -> [(column): tableNames[stage.producers[role]]] }
-    def planned = channel.fromList(stage.runs).map { run ->
-        def fields = links.collectEntries { role, column -> [(column): run.dependencies[role]] }
-        tuple(run.key, fields + [dimension_choices: util.SqlPlotResult.sortedJson(run.choices)])
-    }
-    def rows = measurements.join(planned, failOnMismatch: true, failOnDuplicate: true).map { key, facts, fields ->
-        tuple(key, util.SqlPlotResult.mergeFields(facts, fields))
-    }
-    return database.TableBuilder.build(tableNames[stage.id], rows, targets)
-}
-
 workflow {
     main:
     def experimentFile = file("${params.project_path}/experiments/${params.experiment}", checkIfExists: true)
@@ -61,19 +48,18 @@ workflow {
             tuple(key, util.SqlPlotResult.mergeFields(fields, [natural_edges_cut: util.FileUtils.countRows(cut)]))
         }
 
-    def names = [(graph): 'graphs', (filterBuild): 'region_filter_builds', (partitionBuild): 'mt_kahypar_builds',
-        (filter): 'region_filter_runs', (partition): 'mt_kahypar_runs']
     def execution = workflow.sessionId.toString()
     def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
-    def experimentTable = database.TableBuilder.build('experiments', channel.of(tuple(execution, experimentFields)))
-    def databaseFiles = database.DatabaseBuilder.build([
-        experimentTable,
-        stageTable(plan[graph], GRAPH_STAGE.out.rows, names),
-        stageTable(plan[filterBuild], BUILD_FILTER.out.rows, names),
-        stageTable(plan[partitionBuild], BUILD_PARTITIONER.out.rows, names),
-        stageTable(plan[filter], REGION_FILTER_STAGE.out.rows, names, [graph: 'graph_id', executable: 'build_id']),
-        stageTable(plan[partition], partitionRows, names, [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'])
+    def experimentTable = new database.Table(name: 'experiments')
+    experimentTable.addRow(execution, [:], experimentFields)
+    def databaseFiles = database.TableChannels.files([
+        channel.value(experimentTable),
+        plan[graph].table('graphs', GRAPH_STAGE.out.rows),
+        plan[filterBuild].table('region_filter_builds', BUILD_FILTER.out.rows),
+        plan[partitionBuild].table('mt_kahypar_builds', BUILD_PARTITIONER.out.rows),
+        plan[filter].table('region_filter_runs', REGION_FILTER_STAGE.out.rows, [graph: 'graph_id', executable: 'build_id']),
+        plan[partition].table('mt_kahypar_runs', partitionRows, [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'])
     ])
     LOAD_SQLITE_DATABASE(databaseFiles.schema, databaseFiles.tables)
 

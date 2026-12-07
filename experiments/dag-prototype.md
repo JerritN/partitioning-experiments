@@ -12,9 +12,20 @@ nextflow run workflows/prototype_dag.nf \
 
 The guided workflow publishes `runs_<experiment name>.sqlite` with an `experiments` table and one table per stage. The workflow supplies the experiment row and registers each stage's metadata as a table.
 
-`database.TableBuilder.build(name, rows, foreignTables)` accepts a channel of `(key, fields)` and an optional map from column name to target table name. A reference field contains the target row's original key, which can be a structured run key. When the input closes, the builder emits one prepared `Table` containing the collected rows, local key-to-ID index, and inferred schema. IDs follow arrival order. IDs are local to the database. Compare runs across files using dimension choices, graph paths and revisions.
+A table's identity defaults to its SQL name. Supply `identity` to use a stage ID or another stable key. Declare reference columns before inserting rows. In `addRow(key, foreignKeys, data)`, reference values are original row keys and data values are typed scalars.
 
-`DatabaseBuilder.build([graphs, builds, runs])` takes the channels of prepared tables. It connects the indexes, calls each table’s `writeRows(indexes)` method, and returns the schema and JSONL files for the SQLite loader. The table infers data columns from observed fields. An empty table retains its ID and reference columns. Absent fields read as NULL. Literal booleans and numeric RESULT values are parsed before table assembly, and numeric 0 and 1 retain their integer type.
+```groovy
+def builds = new database.Table(name: 'mt_kahypar_builds', identity: 'build')
+def runs = new database.Table(name: 'mt_kahypar_runs').references('build_id', builds.identity)
+runs.addRow('trial-a', [build_id: 'revision-a'], [cut: 183])
+builds.addRow('revision-a', [:], [commit_sha: 'abc123'])
+
+def contents = database.DatabaseBuilder.build([runs, builds])
+```
+
+`contents.schema` contains SQL and `contents.rows` maps each SQL table name to iterable JSONL records. A standalone table's `createStatement()` uses the target identity as a string by default. Pass a resolver when target SQL names differ. `jsonLines()` accepts a resolver of the form `{ tableIdentity, rowKey -> integerId }` for rows with references. DatabaseBuilder supplies both resolvers.
+
+The Nextflow adapter `TableChannels.collectRows(table, rows)` populates a table from a channel of row triples. `TableChannels.files(tableChannels)` writes schema and data files for the loader. For planned stages, `plan[stage].table(sqlName, measurements, roleToColumn)` supplies the dependency identities and keys. IDs follow insertion order and are local to the database. Compare runs across files using dimension choices, graph paths and revisions. Empty tables retain their ID and reference columns, and missing measurements read as NULL.
 
 | Table | Contents and links |
 |---|---|

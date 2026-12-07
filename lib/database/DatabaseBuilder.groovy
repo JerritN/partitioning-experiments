@@ -1,35 +1,27 @@
 package database
 
-import nextflow.Channel
-
-/** Connect table-local indexes, then hand the generated schema and data files to SQLite. */
+/** Assemble a database from channels that each emit one already prepared Table. */
 class DatabaseBuilder {
-    private final Map<String, Table> tables = [:]
-
-    void table(String name, Table table) {
-        assert name ==~ /[a-z][a-z0-9_]*/ && !name.startsWith('sqlite_') : "Invalid table name: ${name}"
-        assert !tables.containsKey(name) : "Duplicate table: ${name}"
-        tables[name] = table
-    }
-
-    Map build() {
-        assert tables : 'Register at least one table'
-        tables.each { name, table ->
-            def unknown = table.foreignTables.values().toSet() - tables.keySet()
-            assert unknown.isEmpty() : "Unknown target tables in ${name}: ${unknown}"
-        }
-        def prepared = tables.collectEntries { name, table -> [(name): table.prepare(name)] }
-        def statements = Channel.empty()
-        def files = Channel.empty()
-        tables.each { name, table ->
-            def indexes = Channel.value([:])
-            table.foreignTables.values().toSet().each { target ->
-                indexes = indexes.combine(prepared[target].map { state -> [(target): state.index] })
-                    .map { existing, next -> existing + next }
+    static Map build(List tableChannels) {
+        assert tableChannels : 'Provide at least one prepared table'
+        def prepared = tableChannels.inject(nextflow.Channel.empty()) { all, tables -> all.mix(tables) }
+        def indexes = prepared.toList().map { tables ->
+            def byName = tables.collectEntries { table -> [(table.name): table.index] }
+            assert byName.size() == tables.size() : "Duplicate table name among ${tables*.name}"
+            tables.each { table ->
+                def unknown = table.foreignTables.values().toSet() - byName.keySet()
+                assert unknown.isEmpty() : "Unknown target tables in ${table.name}: ${unknown}"
             }
-            statements = statements.mix(prepared[name].map { state -> state.schema })
-            files = files.mix(table.writeRows(name, prepared[name], indexes))
+            byName
         }
-        [schema: statements.collectFile(name: 'schema.sql', sort: true, newLine: true), tables: files.toList()]
+        def schema = prepared.map { table -> table.schema }
+            .collectFile(name: 'schema.sql', sort: true, newLine: true)
+        def files = prepared.combine(indexes).flatMap { table, targets ->
+            def filename = "${table.name}.jsonl".toString()
+            def lines = table.writeRows(targets)
+            // An empty table still needs a zero-byte JSONL file for the loader.
+            (lines ?: ['']).collect { line -> [filename, line] }
+        }.collectFile(sort: false).toList()
+        [schema: schema, tables: files]
     }
 }

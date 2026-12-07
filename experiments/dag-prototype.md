@@ -12,9 +12,9 @@ nextflow run workflows/prototype_dag.nf \
 
 The guided workflow publishes `runs_<experiment name>.sqlite` with an `experiments` table and one table per stage. The workflow supplies the experiment row and registers each stage's metadata as a table.
 
-`new database.Table(rows, foreignTables)` accepts a channel of `(key, fields)` and an optional map from column name to target table name. A reference field contains the target row's original key, which can be a structured run key. Each table collects its rows in memory, assigns integer IDs in arrival order, and builds its own index. IDs are local to the database. Compare runs across files using dimension choices, graph paths and revisions.
+`database.TableBuilder.build(name, rows, foreignTables)` accepts a channel of `(key, fields)` and an optional map from column name to target table name. A reference field contains the target row's original key, which can be a structured run key. When the input closes, the builder emits one prepared `Table` containing the collected rows, local key-to-ID index, and inferred schema. IDs follow arrival order. IDs are local to the database. Compare runs across files using dimension choices, graph paths and revisions.
 
-`DatabaseBuilder.table(name, table)` registers a table. Calling `build()` connects its reference columns to the target indexes and returns the schema and JSONL files for the SQLite loader. The table infers data columns from observed fields. An empty table retains its ID and reference columns. Absent fields read as NULL. Literal booleans and numeric RESULT values are parsed before table assembly, and numeric 0 and 1 retain their integer type.
+`DatabaseBuilder.build([graphs, builds, runs])` takes the channels of prepared tables. It connects the indexes, calls each table’s `writeRows(indexes)` method, and returns the schema and JSONL files for the SQLite loader. The table infers data columns from observed fields. An empty table retains its ID and reference columns. Absent fields read as NULL. Literal booleans and numeric RESULT values are parsed before table assembly, and numeric 0 and 1 retain their integer type.
 
 | Table | Contents and links |
 |---|---|

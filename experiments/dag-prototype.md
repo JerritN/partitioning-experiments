@@ -10,7 +10,16 @@ nextflow run workflows/prototype_dag.nf \
     --repository /path/to/mt-kahypar --graph_dir /path/to/graphs
 ```
 
-The guided workflow publishes `runs_<experiment name>.sqlite` with the same four tables as `bench_region_filter_integration.nf`. Each tool run records the commit of its selected executable. Both revisions in the example must support the guided command line and RESULT output.
+The guided workflow publishes `runs_<experiment name>.sqlite` with an `experiments` table and one table per stage. Every stage emits keyed artifacts and keyed maps of fields. `ExperimentDatabase.stage(table, plan, rows, links, columns)` assigns integer IDs in plan order and resolves each dependency role to a foreign key. Its generated schema and JSONL rows are loaded together in one transaction. Booleans are stored as SQLite integers. Declared columns keep their types even in an empty table. Additional RESULT columns are inferred across revisions and missing fields read as NULL.
+
+| Table | Contents and links |
+|---|---|
+| graphs | One row per graph run with its input path and node and edge counts |
+| region_filter_builds, mt_kahypar_builds | Requested revision and resolved commit per build run |
+| region_filter_runs | Filter options and natural edge count, linked to graph and filter build |
+| mt_kahypar_runs | Parsed RESULT fields, effective options and natural edges cut, linked to graph, filter run and partitioner build |
+
+For example, join `mt_kahypar_runs.build_id = mt_kahypar_builds.id` to retrieve `commit_sha`. The prototype plot template is `plots/dag-rating-policy-cut.tex`. Both revisions in the example must support the guided command line and RESULT output.
 
 For a comparison against the linear benchmark, use `two-hop-guidance-road.yaml` with `bench_region_filter_integration.nf` and its converted counterpart `dag-two-hop-guidance-road.yaml` with `prototype_dag.nf`. Use the same graph files and tool revisions, and give the workflows separate Nextflow output directories. Both databases are named `runs_two-hop-guidance-road.sqlite`. Compare them from the repository root:
 
@@ -18,7 +27,7 @@ For a comparison against the linear benchmark, use `two-hop-guidance-road.yaml` 
 python3 tests/check_guided_migration.py linear/runs_two-hop-guidance-road.sqlite dag/runs_two-hop-guidance-road.sqlite
 ```
 
-The check compares schemas, graph counts, filter and partition measurements by dimension choice, and the query from the rating-policy plot. It expects single-threaded runs and data for that plot (Italy, two-hop enabled, filter k=8 and a positive baseline cut). Execution IDs, source YAML and elapsed times vary between runs.
+The check checks foreign keys and compares graph counts, filter and partition measurements by dimension choice, and the query from the rating-policy plot. It expects single-threaded runs and data for that plot (Italy, two-hop enabled, filter k=8 and a positive baseline cut). Execution IDs, source YAML and elapsed times vary between runs.
 
 ## Planning and execution
 

@@ -25,7 +25,7 @@ def stageTable(stage, measurements, tableNames, Map links = [:]) {
     def rows = measurements.join(planned, failOnMismatch: true, failOnDuplicate: true).map { key, facts, fields ->
         tuple(key, util.SqlPlotResult.mergeFields(facts, fields))
     }
-    return new database.Table(rows, targets)
+    return database.TableBuilder.build(tableNames[stage.id], rows, targets)
 }
 
 workflow {
@@ -63,19 +63,18 @@ workflow {
 
     def names = [(graph): 'graphs', (filterBuild): 'region_filter_builds', (partitionBuild): 'mt_kahypar_builds',
         (filter): 'region_filter_runs', (partition): 'mt_kahypar_runs']
-    def db = new database.DatabaseBuilder()
     def execution = workflow.sessionId.toString()
     def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
-    db.table('experiments', new database.Table(channel.of(tuple(execution, experimentFields))))
-    db.table(names[graph], stageTable(plan[graph], GRAPH_STAGE.out.rows, names))
-    db.table(names[filterBuild], stageTable(plan[filterBuild], BUILD_FILTER.out.rows, names))
-    db.table(names[partitionBuild], stageTable(plan[partitionBuild], BUILD_PARTITIONER.out.rows, names))
-    db.table(names[filter], stageTable(plan[filter], REGION_FILTER_STAGE.out.rows, names,
-        [graph: 'graph_id', executable: 'build_id']))
-    db.table(names[partition], stageTable(plan[partition], partitionRows, names,
-        [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id']))
-    def databaseFiles = db.build()
+    def experimentTable = database.TableBuilder.build('experiments', channel.of(tuple(execution, experimentFields)))
+    def databaseFiles = database.DatabaseBuilder.build([
+        experimentTable,
+        stageTable(plan[graph], GRAPH_STAGE.out.rows, names),
+        stageTable(plan[filterBuild], BUILD_FILTER.out.rows, names),
+        stageTable(plan[partitionBuild], BUILD_PARTITIONER.out.rows, names),
+        stageTable(plan[filter], REGION_FILTER_STAGE.out.rows, names, [graph: 'graph_id', executable: 'build_id']),
+        stageTable(plan[partition], partitionRows, names, [graph: 'graph_id', executable: 'build_id', edges: 'filter_run_id'])
+    ])
     LOAD_SQLITE_DATABASE(databaseFiles.schema, databaseFiles.tables)
 
     publish:

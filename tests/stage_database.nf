@@ -6,11 +6,16 @@ workflow {
     def builds = channel.of(tuple(b, [revision: 'b']), tuple(a, [revision: 'a']))
     def rows = channel.of(tuple('first', [build_id: a, other_id: b, cut: 1, partial: true]),
         tuple('second', [build_id: b, other_id: a, cut: 2]))
-    def db = new database.DatabaseBuilder()
-    db.table('runs', new database.Table(rows, [build_id: 'builds', other_id: 'builds']))
-    db.table('builds', new database.Table(builds))
-    db.table('empty_stage', new database.Table(channel.empty(), [build_id: 'builds']))
-    def prepared = db.build()
+    def runsTable = database.TableBuilder.build('runs', rows, [build_id: 'builds', other_id: 'builds'])
+    def buildsTable = database.TableBuilder.build('builds', builds)
+    def emptyTable = database.TableBuilder.build('empty_stage', channel.empty(), [build_id: 'builds'])
+    buildsTable.view { table ->
+        assert table instanceof database.Table
+        assert table.index == [(b): 1, (a): 2]
+        assert table.writeRows([:]).size() == 2
+        'Prepared build table checked'
+    }
+    def prepared = database.DatabaseBuilder.build([runsTable, buildsTable, emptyTable])
     LOAD_SQLITE_DATABASE(prepared.schema, prepared.tables)
     CHECK_DATABASE(LOAD_SQLITE_DATABASE.out.database)
 }

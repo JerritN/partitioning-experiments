@@ -15,7 +15,7 @@ workflow WRITE_DATABASE {
 
     main:
     contents = tables.toList().map { items -> database.DatabaseBuilder.build(items) }
-    schema = contents.map { c -> c.schema }.collectFile(name: 'schema.sql')
+    schema = contents.map { db -> db.schema }.collectFile(name: 'schema.sql')
     files = contents.flatMap { db -> db.rows.entrySet().toList() }
         .flatMap { entry ->
             def filename = "${entry.key}.jsonl".toString()

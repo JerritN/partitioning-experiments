@@ -1,0 +1,25 @@
+name: bfs-region-filter-example
+dimensions:
+  target_weight: [250000, 1000000]
+  extraction_seed: [1, 2]
+  region_size: [16000, 32000, 64000]
+  policy:
+    baseline: ignore
+    zero: natural_edge_contribute_zero
+
+stages:
+  graph: {path: italy.osm.graph}
+  extract:
+    target_weight: "${target_weight}"
+    options: {seed: "${extraction_seed}"}
+  filter:
+    options: {U: "${region_size}", seed: 1}
+  partition:
+    options:
+      blocks: 8
+      threads: 1
+      seed: 1
+      objective: cut
+      preset_type: default
+      epsilon: 0.03
+      c_rating_edge_metadata: "${policy}"

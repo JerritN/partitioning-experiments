@@ -24,11 +24,6 @@ class ExperimentInputs {
         }
     }
 
-    Map stage(String id) {
-        assertThat(stages.containsKey(id), "Missing inputs for stage ${id}")
-        stages[id]
-    }
-
     private static Map checkedMap(value, String location) {
         assertThat(value instanceof Map, "Expected a map at ${location}")
         value

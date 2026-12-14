@@ -15,16 +15,16 @@ workflow EXTRACT_BFS_STAGE {
     requests
 
     main:
-    extractionInputs = requests.map { run, inputs ->
-        tuple(run.key, inputs.graph[0], [], run.inputs.target_weight, run.inputs.getOrDefault('options', [:]))
+    extractionInputs = requests.map { request ->
+        tuple(request.key, request.inputs.graph, [], request.parameters.target_weight, request.parameters.getOrDefault('options', [:]))
     }
     EXTRACT_BFS(extractionInputs)
-    runs = requests.map { run, _inputs -> tuple(run.key, run) }
+    runs = requests.map { request -> tuple(request.key, request) }
 
     emit:
     graph = EXTRACT_BFS.out.graph.map { key, _target, graphFile -> tuple(key, graphFile) }
     rows = runs.join(EXTRACT_BFS.out.summary, failOnDuplicate: true, failOnMismatch: true)
-        .map { _key, run, _target, summary ->
-            run.metadataRow(new groovy.json.JsonSlurper().parseText(summary.text))
+        .map { _key, request, _target, summary ->
+            request.metadataRow(new groovy.json.JsonSlurper().parseText(summary.text))
         }
 }

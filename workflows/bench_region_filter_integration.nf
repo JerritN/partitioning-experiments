@@ -18,37 +18,40 @@ workflow {
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
     def inputs = experiment.ExperimentInputs.read(experimentFile)
     def builder = new experiment.ExperimentBuilder(inputs)
-    def graph = builder.stage('graph', inputs.stage('graph'))
-    def filter = builder.stage('filter', inputs.stage('filter'))
-    def partition = builder.stage('partition', inputs.stage('partition'))
-    def filterBuild = builder.stage('build_filter', 
-        [revision: params.region_filter_revision] + inputs.stages.getOrDefault('build_filter', [:]))
+    def graph = builder.stage('graph', overrides: [directory: params.graph_dir])
+    def filter = builder.stage('filter')
+    def partition = builder.stage('partition')
+    def filterBuild = builder.stage('build_filter',
+        defaults: [revision: params.region_filter_revision, preset: params.region_filter.cmake_preset,
+            definitions: params.region_filter.definitions ?: [:], tools: [region_filter: params.region_filter]],
+        overrides: [repository: params.repository, threads: params.build_threads])
     def partitionBuild = builder.stage('build_partitioner',
-        [revision: params.mt_kahypar_revision] + inputs.stages.getOrDefault('build_partitioner', [:]))
+        defaults: [revision: params.mt_kahypar_revision, preset: params.mt_kahypar.cmake_preset,
+            definitions: params.mt_kahypar.definitions ?: [:], tools: [mt_kahypar: params.mt_kahypar]],
+        overrides: [repository: params.repository, threads: params.build_threads])
 
-    builder.bind(filter, graph: graph, executable: filterBuild)
-    builder.bind(partition, graph: graph, edges: filter, executable: partitionBuild)
-    def plan = builder.compile()
+    builder.bind(filter, graph: graph.out.graph,
+        executable: filterBuild.out.executables.select('region_filter'))
+    builder.bind(partition, graph: graph.out.graph, edges: filter.out.edges,
+        executable: partitionBuild.out.executables.select('mt_kahypar'))
 
-    GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
-    BUILD_FILTER_STAGE(plan[filterBuild].requestsWith(), params.repository, params.region_filter, params.build_threads)
-    BUILD_PARTITIONER_STAGE(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
-    def sources = [
-        (graph): GRAPH_STAGE.out.graph,
-        (filterBuild): BUILD_FILTER_STAGE.out.binary,
-        (partitionBuild): BUILD_PARTITIONER_STAGE.out.binary
-    ]
+    def execution = builder.compile().execution()
+    GRAPH_STAGE(execution.requests(graph))
+    execution.register(graph, GRAPH_STAGE.out)
+    BUILD_FILTER_STAGE(execution.requests(filterBuild))
+    execution.register(filterBuild, BUILD_FILTER_STAGE.out)
+    BUILD_PARTITIONER_STAGE(execution.requests(partitionBuild))
+    execution.register(partitionBuild, BUILD_PARTITIONER_STAGE.out)
+    REGION_FILTER_STAGE(execution.requests(filter))
+    execution.register(filter, REGION_FILTER_STAGE.out)
+    MT_KAHYPAR_STAGE(execution.requests(partition))
+    execution.register(partition, MT_KAHYPAR_STAGE.out)
 
-    REGION_FILTER_STAGE(plan[filter].requestsFrom(sources))
-    sources += [(filter): REGION_FILTER_STAGE.out.edges]
-
-    MT_KAHYPAR_STAGE(plan[partition].requestsFrom(sources))
-
-    def execution = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
+    def session = workflow.sessionId.toString()
+    def experimentFields = [execution_uid: session, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
-    experimentTable.addRow(execution, [:], experimentFields)
+    experimentTable.addRow(session, [:], experimentFields)
 
     def graphs = new database.Table(name: 'graphs', identity: graph)
     def filterBuilds = new database.Table(name: 'region_filter_builds', identity: filterBuild)

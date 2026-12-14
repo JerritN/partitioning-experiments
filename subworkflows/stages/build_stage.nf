@@ -1,35 +1,32 @@
-include { BUILD_CMAKE_FROM_GIT } from '../build/build_cmake_from_git.nf'
+include { BUILD_TOOLS } from '../build/build_tools.nf'
 
 /**
- * Builds the configured tool at each planned revision.  
+ * Builds the tools selected by downstream bindings for each planned source.
  *
- * **Inputs**  
- * `requests`, `repository`, `tool`, `threads`: Build plan, checkout, CMake settings and parallelism.  
+ * **Inputs**
+ * `requests`: Source parameters and selections on the executables output.
  *
- * **Outputs**  
- * `binary`: (build key, executable).  
- * `rows`: (build key, references, requested revision and resolved commit fields).  
+ * **Outputs**
+ * `executables`: (build key, tool name, executable).
+ * `rows`: (build key, references, revision and effective configuration).
  */
 workflow BUILD_STAGE {
     take:
     requests
-    repository
-    tool
-    threads
 
     main:
-    def options = [preset: tool.cmake_preset, target: tool.target, binary: tool.binary, threads: threads]
-    if (tool.definitions != null) options.definitions = tool.definitions
-    BUILD_CMAKE_FROM_GIT(requests.map { run, _unused ->
-        tuple(run.key, repository, run.inputs.revision, options)
+    BUILD_TOOLS(requests.map { request ->
+        tuple(request.key, request.parameters, request.selections('executables'))
     })
-
-    builds = BUILD_CMAKE_FROM_GIT.out.binary
-    revisions = requests.map { run, _unused -> tuple(run.key, run) }
+    metadata = requests.map { request -> tuple(request.key, request) }
+        .join(BUILD_TOOLS.out.builds, failOnDuplicate: true, failOnMismatch: true)
+        .map { _key, request, commit, options ->
+            request.metadataRow([requested_revision: request.parameters.revision, commit_sha: commit,
+                repository: request.parameters.repository, build_options: util.SqlPlotResult.sortedJson(options),
+                tools: groovy.json.JsonOutput.toJson(request.selections('executables'))])
+        }
 
     emit:
-    binary = builds.map { key, _commit, file -> tuple(key, file) }
-    rows = revisions.join(builds, failOnDuplicate: true, failOnMismatch: true).map { _key, run, commit, _file ->
-        run.metadataRow([requested_revision: run.inputs.revision, commit_sha: commit])
-    }
+    executables = BUILD_TOOLS.out.executables
+    rows = metadata
 }

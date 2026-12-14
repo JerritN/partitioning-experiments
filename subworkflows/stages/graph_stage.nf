@@ -2,7 +2,7 @@
  * Resolves METIS inputs and records one graphs row per planned run.  
  *
  * **Inputs**  
- * `requests`, `directory`: Graph plan and graph directory.  
+ * `requests`: Resolved path and graph directory.
  *
  * **Outputs**  
  * `graph`: (run key, graph file).  
@@ -11,17 +11,16 @@
 workflow GRAPH_STAGE {
     take:
     requests
-    directory
 
     main:
-    graphs = requests.map { run, _unused ->
-        def name = run.inputs.path
-        assert name instanceof String && name.trim() : "Expected a graph path for ${run.key}"
-        def path = directory.resolve(name).normalize()
+    graphs = requests.map { request ->
+        def name = request.parameters.path
+        assert name instanceof String && name.trim() : "Expected a graph path for ${request.key}"
+        def path = file(request.parameters.directory).resolve(name).normalize()
         assert path.isFile() : "Missing graph: ${path}"
-        tuple(run, name, path)
+        tuple(request, name, path)
     }
     emit:
-    graph = graphs.map { run, _name, path -> tuple(run.key, path) }
-    rows = graphs.map { run, name, path -> run.metadataRow([path: name] + util.FileUtils.metisCounts(path)) }
+    graph = graphs.map { request, _name, path -> tuple(request.key, path) }
+    rows = graphs.map { request, name, path -> request.metadataRow([path: name] + util.FileUtils.metisCounts(path)) }
 }

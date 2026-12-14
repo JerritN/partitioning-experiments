@@ -14,8 +14,8 @@ params {
 workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
-    def inputs = experiment.ExperimentInputs.read(experimentFile)
-    def builder = new experiment.ExperimentBuilder(inputs)
+    def parameters = experiment.ExperimentParameters.read(experimentFile)
+    def builder = new experiment.ExperimentBuilder(parameters)
     def graph = builder.stage('graph', overrides: [directory: params.graph_dir])
     def partition = builder.stage('partition')
     def partitionBuild = builder.stage('build_partitioner',
@@ -26,16 +26,16 @@ workflow {
     builder.bind(partition, graph: graph.out.graph,
         executable: partitionBuild.out.executables.select('mt_kahypar'))
 
-    def execution = builder.compile().execution()
-    GRAPH_STAGE(execution.requests(graph))
-    execution.register(graph, GRAPH_STAGE.out)
-    BUILD_PARTITIONER_STAGE(execution.requests(partitionBuild))
-    execution.register(partitionBuild, BUILD_PARTITIONER_STAGE.out)
-    MT_KAHYPAR_STAGE(execution.requests(partition))
-    execution.register(partition, MT_KAHYPAR_STAGE.out)
+    def experiment = builder.compile()
+    GRAPH_STAGE(experiment.requests(graph))
+    experiment.register(graph, GRAPH_STAGE.out)
+    BUILD_PARTITIONER_STAGE(experiment.requests(partitionBuild))
+    experiment.register(partitionBuild, BUILD_PARTITIONER_STAGE.out)
+    MT_KAHYPAR_STAGE(experiment.requests(partition))
+    experiment.register(partition, MT_KAHYPAR_STAGE.out)
 
     def session = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: session, name: inputs.name, source_filename: experimentFile.name,
+    def experimentFields = [execution_uid: session, name: parameters.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(session, [:], experimentFields)
@@ -53,7 +53,7 @@ workflow {
     ))
 
     publish:
-    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
+    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, parameters.name) }
 }
 
 output {

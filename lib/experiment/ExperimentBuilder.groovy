@@ -1,6 +1,5 @@
 package experiment
 
-import static experiment.ExperimentSyntax.*
 import static util.Assertions.*
 
 /** Workflow-owned stage declarations. Stage handles refer to named outputs. */
@@ -12,19 +11,33 @@ class ExperimentBuilder {
     private final Map suppliedStages
 
     ExperimentBuilder(String name) {
-        this(new ExperimentInputs([name: name]))
+        this(new ExperimentParameters([name: name]))
     }
 
-    ExperimentBuilder(ExperimentInputs inputs) {
-        name = inputs.name
-        suppliedStages = inputs.stages
-        inputs.dimensions.each { dim, choices -> dimension(dim, choices) }
+    ExperimentBuilder(ExperimentParameters parameters) {
+        name = parameters.name
+        suppliedStages = parameters.stages
+        parameters.dimensions.each { dim, choices -> dimension(dim, choices) }
     }
 
     void dimension(String name, choices) {
-        assertThat(isIdentifier(name), "Invalid dimension name: ${name}")
+        assertIdentifier(name, "Invalid dimension name: ${name}")
         assertThat(!dimensions.containsKey(name), "Duplicate dimension: ${name}")
         dimensions[name] = normalizeChoices(name, choices)
+    }
+
+    private static Map normalizeChoices(String name, choices) {
+        def labels = choices instanceof Map ? choices.keySet() : choices
+        assertThat((choices instanceof Map || choices instanceof List) && !labels.isEmpty(),
+            "Expected named choices or a nonempty list of labels for ${name}")
+        labels.each { label ->
+            if (!(label instanceof Number || label instanceof Boolean)) {
+                assertNonBlank(label, "Invalid choice label in ${name}: ${label}")
+            }
+        }
+        if (choices instanceof Map) return choices
+        assertThat(labels.toSet().size() == labels.size(), "Duplicate choices in ${name}")
+        labels.collectEntries { label -> [(label): label] }
     }
 
     DimensionReference ref(String dimension, String... fields) {
@@ -32,7 +45,8 @@ class ExperimentBuilder {
     }
 
     Stage stage(Map options = [:], String id) {
-        assertThat(isName(id) && !templates.containsKey(id), "Invalid or duplicate stage id: ${id}")
+        assertNonBlank(id, "Invalid stage id: ${id}")
+        assertThat(!templates.containsKey(id), "Duplicate stage id: ${id}")
         assertOnlyKeys(options, ['defaults', 'overrides'], id)
         def parameters = merge(options.getOrDefault('defaults', [:]), suppliedStages.getOrDefault(id, [:]))
         templates[id] = merge(parameters, options.getOrDefault('overrides', [:]))
@@ -54,14 +68,14 @@ class ExperimentBuilder {
         def consumer = handle.id
         assertThat(templates.containsKey(consumer), "Unknown consumer: ${consumer}")
         roles.each { role, producer ->
-            assertThat(isIdentifier(role), "Invalid input role: ${role}")
-            assertThat(producer instanceof StageOutput && templates.containsKey(producer.stage), "Unknown producer: ${producer}")
+            assertIdentifier(role, "Invalid input role: ${role}")
+            assertThat(producer instanceof OutputReference && templates.containsKey(producer.stage), "Unknown producer: ${producer}")
             assertThat(!bindings[consumer].containsKey(role), "Duplicate binding: ${consumer}.${role}")
             bindings[consumer][role] = producer
         }
     }
 
-    ExperimentPlan compile() {
+    Experiment compile() {
         def unknown = suppliedStages.keySet() - templates.keySet()
         assertThat(unknown.isEmpty(), "Unknown YAML stages: ${unknown}")
         new ExperimentPlanner(dimensions, templates, bindings).compile()

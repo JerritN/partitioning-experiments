@@ -47,7 +47,9 @@ class Table {
                 "Conflicting column: ${name}.${column}"
             additions[lower] = column
             def type = affinity(value)
-            observed[column] = ['TEXT', 'REAL', 'INTEGER'].find { it == type || it == types[column] } ?: ''
+            observed[column] = ['TEXT', 'REAL', 'INTEGER'].find { affinity ->
+                affinity == type || affinity == types[column]
+            } ?: ''
         }
         ids[key] = rows.size() + 1
         rows << [key, foreignKeys.collectEntries { source, value -> [(columnsBySource[source]): value] }, new LinkedHashMap(data)]

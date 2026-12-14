@@ -17,11 +17,11 @@ class CommandBuilder {
     CommandBuilder add(Object... parts) {
         if (parts.length == 0) return this
 
-        assert parts.every { it != null } :
+        assert parts.every { part -> part != null } :
             "Command arguments must not be null"
 
-        commandParts << parts.collect {
-            ShellUtils.quote(it)
+        commandParts << parts.collect { part ->
+            ShellUtils.quote(part)
         }.join(' ')
 
         return this
@@ -61,11 +61,11 @@ class CommandBuilder {
     CommandBuilder addUnwrapped(Object... parts) {
         if (parts.length == 0) return this
 
-        assert parts.every { it != null } :
+        assert parts.every { part -> part != null } :
             "Command arguments must not be null"
 
-        commandParts << parts.collect {
-            it.toString()
+        commandParts << parts.collect { part ->
+            part.toString()
         }.join(' ')
 
         return this

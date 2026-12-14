@@ -17,10 +17,27 @@ workflow {
     expectInvalid('Cyclic') { cyclic.compile() }
 
     expectInvalid('selections') {
-        new experiment.ExperimentInputs([name: 'unsupported', selections: [[:]]])
+        new experiment.ExperimentParameters([name: 'unsupported', selections: [[:]]])
     }
 
-    def inputs = new experiment.ExperimentInputs([name: 'diamond', dimensions: [graph: ['a','b']],
+    def nested = new experiment.ExperimentBuilder(new experiment.ExperimentParameters([
+        name: 'nested', dimensions: [size: [small: [region: [count: 8]]]],
+        stages: [regions: [counts: ['${size.region.count}']]]
+    ]))
+    def regions = nested.stage('regions')
+    nested.compile().requests(regions).toList().view { requests ->
+        assert requests.size() == 1
+        assert requests.first().parameters.counts == [8]
+        assert requests.first().metadataRow([:])[2].dimension_choices == '{"size":"small"}'
+        'Nested references and dimension metadata passed'
+    }
+    def invalid = new experiment.ExperimentBuilder('invalid')
+    expectInvalid('Duplicate choices') { invalid.dimension('size', [1, 1]) }
+    invalid.dimension('size', [small: [count: 8]])
+    invalid.stage('regions', defaults: [n: invalid.ref('size', 'missing')])
+    expectInvalid('Missing field missing') { invalid.compile() }
+
+    def inputs = new experiment.ExperimentParameters([name: 'diamond', dimensions: [graph: ['a','b']],
         stages: [source: [path: '${graph}', options: [seed: 2, threads: 8]]]])
     def b = new experiment.ExperimentBuilder(inputs)
     b.dimension('rep', [1,2])
@@ -33,31 +50,29 @@ workflow {
     b.bind(filtered, graph: source.out.graph, executable: binary.out.files.select('filter'))
     b.bind(sink, graph: source.out.graph, edges: filtered.out.edges, sibling: sibling.out.graph,
         executable: binary.out.files.select('partition'))
-    def plan = b.compile()
-    assert plan.stages.build.runs.size() == 1
-    expectInvalid('Missing output') { plan.execution().register(source, [wrong: 'name']) }
+    def compiled = b.compile()
+    expectInvalid('Missing output') { compiled.register(source, [wrong: 'name']) }
     expectInvalid('Invalid selection') { binary.out.files.select('partition').select('again') }
-    def execution = plan.execution()
-    expectInvalid('Register') { execution.requests(sink) }
-    def files = execution.requests(binary).flatMap { request ->
+    expectInvalid('Register') { compiled.requests(sink) }
+    def files = compiled.requests(binary).flatMap { request ->
         assert request.selections('files') == ['filter', 'partition']
         [tuple(request.key, 'partition', 'commit', 'binary'), tuple(request.key, 'filter', 'tool')]
     }
-    execution.register(binary, [files: files])
-    expectInvalid('Duplicate') { execution.register(binary, [files: files]) }
-    execution.register(source, [graph: execution.requests(source).map { request ->
+    compiled.register(binary, [files: files])
+    expectInvalid('Duplicate') { compiled.register(binary, [files: files]) }
+    compiled.register(source, [graph: compiled.requests(source).map { request ->
         assert request.parameters.options == [seed: 2, keep: true, threads: 1]
         tuple(request.key, request.parameters.path)
     }])
-    execution.register(sibling, [graph: execution.requests(sibling).map { request ->
+    compiled.register(sibling, [graph: compiled.requests(sibling).map { request ->
         tuple(request.key, request.parameters.path)
     }])
-    execution.register(filtered, [edges: execution.requests(filtered).map { request ->
+    compiled.register(filtered, [edges: compiled.requests(filtered).map { request ->
         assert request.inputs.executable == 'tool'
         assert request.inputs.graph == request.key.choices.graph
         tuple(request.key, request.metadataRow([:])[1].graph)
     }])
-    execution.requests(sink).toList().view { rows ->
+    compiled.requests(sink).toList().view { rows ->
         assert rows.size() == 4
         assert rows.every { request ->
             def values = request.inputs

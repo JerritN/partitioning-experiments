@@ -53,7 +53,7 @@ class SqlPlotResult {
     }
 
     static Map mergeFields(Map reported, Map additional) {
-        def existing = reported.keySet().collect { it.toLowerCase(Locale.ROOT) } as Set
+        def existing = reported.keySet().collect { name -> name.toLowerCase(Locale.ROOT) } as Set
         additional.keySet().each { name ->
             if (!existing.add(name.toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException("Conflicting result column: ${name}")
@@ -72,7 +72,7 @@ class SqlPlotResult {
         String line = lines[0]
         // sqlplot-tools uses tabs as separators whenever the record contains a tab.
         def tokens = line.substring(7).tokenize(line.contains('\t') ? '\t' : ' ')
-        def keys = tokens.collect { it.split('=', 2)[0].toLowerCase(Locale.ROOT) } as Set
+        def keys = tokens.collect { token -> token.split('=', 2)[0].toLowerCase(Locale.ROOT) } as Set
         fields.each { key, value ->
             if (!(key ==~ /[A-Za-z_][A-Za-z0-9_]*/) || !keys.add(key.toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException("Invalid or conflicting RESULT field: ${key}")

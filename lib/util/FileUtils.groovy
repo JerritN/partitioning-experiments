@@ -17,7 +17,7 @@ class FileUtils {
                 def header = line.trim()
                 if (!header || header.startsWith('%')) continue
                 def fields = header.tokenize()
-                if (fields.size() >= 2 && fields.take(2).every { it ==~ /[0-9]+/ && it.isLong() }) {
+                if (fields.size() >= 2 && fields.take(2).every { field -> field ==~ /[0-9]+/ && field.isLong() }) {
                     return [node_count: fields[0].toLong(), edge_count: fields[1].toLong()]
                 }
                 break

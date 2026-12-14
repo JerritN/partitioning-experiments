@@ -9,50 +9,49 @@ class ExperimentPlanner {
     final Map templates
     final Map bindings
 
-    ExperimentPlan compile() {
+    Experiment compile() {
         Map<String, StagePlan> plans = [:]
         def pending = templates.keySet().toList()
         while (pending) {
-            def id = pending.find { plans.keySet().containsAll(bindings[it].values()*.stage) }
+            def id = pending.find { stageId ->
+                bindings[stageId].values().every { output -> plans.containsKey(output.stage) }
+            }
             assertThat(id != null, "Cyclic stage dependencies among ${pending}")
             plans[id] = compileStage(id, plans)
             pending.removeElement(id)
         }
-        def unused = dimensions.keySet() - plans.values().collectMany { it.dimensionNames }.toSet()
+        def unused = dimensions.keySet() - plans.values().collectMany { plan -> plan.dimensionNames }.toSet()
         assertThat(unused.isEmpty(), "Unused dimensions: ${unused}")
-        new ExperimentPlan(plans)
+        new Experiment(plans)
     }
 
     private StagePlan compileStage(String id, Map plans) {
         def used = [] as LinkedHashSet
-        bindings[id].values().each { used.addAll(plans[it.stage].dimensionNames) }
+        bindings[id].values().each { output -> used.addAll(plans[output.stage].dimensionNames) }
         mapReferences(templates[id]) { ref -> used.add(ref.dimension) }
         def unknown = used - dimensions.keySet()
         assertThat(unknown.isEmpty(), "Unknown dimensions at ${id}: ${unknown}")
 
-        // Expand each inherited dimension once, even when it arrives along both arms of a diamond.
-        def choices = [[:]]
-        used.each { dim ->
-            choices = choices.collectMany { row ->
-                dimensions[dim].keySet().collect { label -> row + [(dim): label] }
+        def runs = combinations(used).collect { choices ->
+            def parameters = mapReferences(templates[id]) { ref -> ref.resolve(dimensions, choices, id) }
+            // Only the producer's dimensions participate in its key.
+            def dependencies = bindings[id].collectEntries { role, output ->
+                def producer = plans[output.stage]
+                [(role): keyFor(producer.id, choices.subMap(producer.dimensionNames))]
             }
-        }
-        def runs = choices.collect { row ->
-            def parameters = mapReferences(templates[id]) { ref ->
-                def value = dimensions[ref.dimension][row[ref.dimension]]
-                for (field in ref.fields) {
-                    assertThat(value instanceof Map && value.containsKey(field), "Missing field ${field} in ${ref} at ${id}")
-                    value = value[field]
-                }
-                value
-            }
-            // A producer is uniquely identified by its stage and its projection of this assignment.
-            def deps = bindings[id].collectEntries { role, producer ->
-                [(role): keyFor(producer.stage, row.subMap(plans[producer.stage].dimensionNames))]
-            }
-            new StageRun(keyFor(id, row), parameters, row, deps)
+            new PlannedRun(keyFor(id, choices), parameters, choices, dependencies)
         }
         new StagePlan(id, used.toList(), new LinkedHashMap(bindings[id]), runs)
+    }
+
+    private List combinations(Set names) {
+        def combinations = [[:]]
+        names.each { name ->
+            combinations = combinations.collectMany { choices ->
+                dimensions[name].keySet().collect { label -> choices + [(name): label] }
+            }
+        }
+        combinations
     }
 
     private static Map keyFor(String id, Map choices) {
@@ -61,7 +60,7 @@ class ExperimentPlanner {
 
     private static Object mapReferences(value, Closure transform) {
         if (value instanceof DimensionReference) return transform(value)
-        if (value instanceof List) return value.collect { mapReferences(it, transform) }
+        if (value instanceof List) return value.collect { element -> mapReferences(element, transform) }
         if (value instanceof Map) return value.collectEntries { k, v -> [(k): mapReferences(v, transform)] }
         value
     }

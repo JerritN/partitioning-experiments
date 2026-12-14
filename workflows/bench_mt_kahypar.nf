@@ -16,25 +16,29 @@ workflow {
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
     def inputs = experiment.ExperimentInputs.read(experimentFile)
     def builder = new experiment.ExperimentBuilder(inputs)
-    def graph = builder.stage('graph', inputs.stage('graph'))
-    def partition = builder.stage('partition', inputs.stage('partition'))
+    def graph = builder.stage('graph', overrides: [directory: params.graph_dir])
+    def partition = builder.stage('partition')
     def partitionBuild = builder.stage('build_partitioner',
-        [revision: params.mt_kahypar_revision] + inputs.stages.getOrDefault('build_partitioner', [:]))
+        defaults: [revision: params.mt_kahypar_revision, preset: params.mt_kahypar.cmake_preset,
+            definitions: params.mt_kahypar.definitions ?: [:], tools: [mt_kahypar: params.mt_kahypar]],
+        overrides: [repository: params.repository, threads: params.build_threads])
 
-    builder.bind(partition, graph: graph, executable: partitionBuild)
-    def plan = builder.compile()
+    builder.bind(partition, graph: graph.out.graph,
+        executable: partitionBuild.out.executables.select('mt_kahypar'))
 
-    GRAPH_STAGE(plan[graph].requestsWith(), file(params.graph_dir))
-    BUILD_PARTITIONER_STAGE(plan[partitionBuild].requestsWith(), params.repository, params.mt_kahypar, params.build_threads)
-    def sources = [(graph): GRAPH_STAGE.out.graph, (partitionBuild): BUILD_PARTITIONER_STAGE.out.binary]
+    def execution = builder.compile().execution()
+    GRAPH_STAGE(execution.requests(graph))
+    execution.register(graph, GRAPH_STAGE.out)
+    BUILD_PARTITIONER_STAGE(execution.requests(partitionBuild))
+    execution.register(partitionBuild, BUILD_PARTITIONER_STAGE.out)
+    MT_KAHYPAR_STAGE(execution.requests(partition))
+    execution.register(partition, MT_KAHYPAR_STAGE.out)
 
-    MT_KAHYPAR_STAGE(plan[partition].requestsFrom(sources))
-
-    def execution = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: execution, name: inputs.name, source_filename: experimentFile.name,
+    def session = workflow.sessionId.toString()
+    def experimentFields = [execution_uid: session, name: inputs.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
-    experimentTable.addRow(execution, [:], experimentFields)
+    experimentTable.addRow(session, [:], experimentFields)
 
     def graphs = new database.Table(name: 'graphs', identity: graph)
     def partitionBuilds = new database.Table(name: 'mt_kahypar_builds', identity: partitionBuild)

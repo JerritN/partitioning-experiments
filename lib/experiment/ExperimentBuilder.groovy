@@ -3,13 +3,13 @@ package experiment
 import static experiment.ExperimentSyntax.*
 import static util.Assertions.*
 
-/** Workflow-owned stage declarations. A stage ID is its handle, including in bindings. */
+/** Workflow-owned stage declarations. Stage handles refer to named outputs. */
 class ExperimentBuilder {
     final String name
     private final Map dimensions = [:]
     private final Map templates = [:]
     private final Map bindings = [:]
-    private final Set suppliedStages
+    private final Map suppliedStages
 
     ExperimentBuilder(String name) {
         this(new ExperimentInputs([name: name]))
@@ -17,7 +17,7 @@ class ExperimentBuilder {
 
     ExperimentBuilder(ExperimentInputs inputs) {
         name = inputs.name
-        suppliedStages = inputs.stages.keySet().toSet()
+        suppliedStages = inputs.stages
         inputs.dimensions.each { dim, choices -> dimension(dim, choices) }
     }
 
@@ -31,26 +31,38 @@ class ExperimentBuilder {
         new DimensionReference(dimension, fields.toList())
     }
 
-    String stage(String id, Map inputs = [:]) {
+    Stage stage(Map options = [:], String id) {
         assertThat(isName(id) && !templates.containsKey(id), "Invalid or duplicate stage id: ${id}")
-        templates[id] = inputs
+        assertOnlyKeys(options, ['defaults', 'overrides'], id)
+        def parameters = merge(options.getOrDefault('defaults', [:]), suppliedStages.getOrDefault(id, [:]))
+        templates[id] = merge(parameters, options.getOrDefault('overrides', [:]))
         bindings[id] = [:]
-        id
+        new Stage(id)
+    }
+
+    // Merge before discovering dimensions so replaced references create no extra runs.
+    private static Map merge(Map base, Map changes) {
+        def result = new LinkedHashMap(base)
+        changes.each { key, value ->
+            result[key] = value instanceof Map && base[key] instanceof Map ? merge(base[key], value) : value
+        }
+        result
     }
 
     // Groovy passes named arguments as the first parameter.
-    void bind(Map roles, String consumer) {
+    void bind(Map roles, Stage handle) {
+        def consumer = handle.id
         assertThat(templates.containsKey(consumer), "Unknown consumer: ${consumer}")
         roles.each { role, producer ->
             assertThat(isIdentifier(role), "Invalid input role: ${role}")
-            assertThat(templates.containsKey(producer), "Unknown producer: ${producer}")
+            assertThat(producer instanceof StageOutput && templates.containsKey(producer.stage), "Unknown producer: ${producer}")
             assertThat(!bindings[consumer].containsKey(role), "Duplicate binding: ${consumer}.${role}")
             bindings[consumer][role] = producer
         }
     }
 
-    Map<String, StagePlan> compile() {
-        def unknown = suppliedStages - templates.keySet()
+    ExperimentPlan compile() {
+        def unknown = suppliedStages.keySet() - templates.keySet()
         assertThat(unknown.isEmpty(), "Unknown YAML stages: ${unknown}")
         new ExperimentPlanner(dimensions, templates, bindings).compile()
     }

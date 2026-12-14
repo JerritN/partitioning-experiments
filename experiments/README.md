@@ -6,9 +6,10 @@ Run a benchmark from the repository root with Nextflow DSL2 and Python 3 (includ
 nextflow run workflows/bench_mt_kahypar.nf --experiment mt-kahypar.yaml
 nextflow run workflows/bench_region_filter_integration.nf --experiment region-filter-integration.yaml
 nextflow run workflows/bench_bfs_region_filter.nf --experiment bfs-region-filter.yaml
+nextflow run workflows/bench_guided_coarsening.nf --experiment guided-coarsening.yaml
 ```
 
-[Mt-KaHyPar](mt-kahypar.yaml) varies blocks and partition seed on one graph. [Region Filter integration](region-filter-integration.yaml) runs two filter seeds and applies both rating policies to each filter output. All three examples expect `italy.osm.graph`.
+[Mt-KaHyPar](mt-kahypar.yaml) varies blocks and partition seed on one graph. [Region Filter integration](region-filter-integration.yaml) runs two filter seeds and applies both rating policies to each filter output. All four examples expect `italy.osm.graph`.
 
 ## External experiment files
 
@@ -18,15 +19,60 @@ nextflow run workflows/bench_bfs_region_filter.nf --experiment bfs-region-filter
 
 ## Experiment format
 
-The workflow defines the dependency graph. Each YAML file supplies a name, optional dimensions, and a map of stage inputs. All three workflows use `graph` and `partition`; the guided workflows also use `filter`. The build stages `build_partitioner` and `build_filter` accept an optional `revision` input, with defaults taken from Nextflow configuration.
+The workflow defines the dependency graph. Each YAML file supplies a name, optional dimensions, and a map of stage inputs. All workflows use `graph` and `partition`. The two legacy Region Filter workflows also use `filter`. Their build stages `build_partitioner` and `build_filter` accept an optional `revision` input, with defaults taken from Nextflow configuration.
 
 Each dimension is a list of labels or a map of labels to values. Use whole-value references such as `${seed}` or `${size.blocks}` in a stage input. A stage runs once per combination of dimensions referenced by itself and its producers. A partition-only variation therefore reuses its graph, executable and filter output.
+
+## Guided coarsening
+
+[Guided coarsening](guided-coarsening.yaml) generates two Voronoi partitions, detects natural edges at two margins per partition, then evaluates two policies per edge list. All eight partition runs use the same graph and build. The generator takes an explicit region count in `regions.options.regions`. The legacy filter's `U` also affected cut detection and has no direct equivalent here.
+
+The workflow builds the three selected tools together from `params.sources.mt_kahypar`. Set `--repository` to a local checkout containing the pinned commit. The example uses the project's minimal preset with graph features enabled. To compare revisions, add a dimension and a build entry alongside the existing stages. Both commits must provide the selected targets.
+
+```yaml
+dimensions:
+  revision: {current: guided-coarsening, previous: "guided-coarsening~1"}
+stages:
+  build:
+    revision: "${revision}"
+    definitions: {KAHYPAR_DOWNLOAD_TBB: true}
+```
+
+The optional build snippet enables CMake's TBB download for machines without TBB development files. The YAML may also change the preset, definitions and tool mappings. The workflow supplies the local repository and build threads. Each planned build has one `builds` row recording its requested revision, commit, selected tools, repository and CMake options. Use the foreign keys to compare policies on the same detected edges.
+
+```sql
+SELECT b.commit_sha, r.seed AS region_seed, r.regions, e.margin,
+       p.rating_edge_metadata_policy, p.cut, p.natural_edges_cut, e.total_natural_edges
+FROM mt_kahypar_runs AS p
+JOIN natural_edge_runs AS e ON e.id = p.edge_run_id
+JOIN voronoi_runs AS r ON r.id = e.region_run_id
+JOIN builds AS b ON b.id = p.build_id;
+```
+
+## Writing a benchmark stage
+
+`builder.stage('build', defaults: source, overrides: [threads: 4])` reads the YAML entry with the same ID automatically. Parameters merge recursively in order of increasing priority, from workflow defaults through YAML to workflow overrides. Lists and scalars replace earlier values. The planner discovers dimensions after merging. Workflow maps can reference dimensions with `builder.ref('revision')`.
+
+```groovy
+builder.bind(regions, graph: graph.out.graph,
+    executable: build.out.executables.select('voronoi_regions'))
+```
+
+Compile once with `builder.compile().execution()`. Invoke each subworkflow with `execution.requests(stage)` in dependency order and register its named outputs with `execution.register(stage, WORKFLOW.out)`. The request channel provides one object per planned run.
+
+- `request.key` identifies the run. Pass it unchanged to processes.
+- `request.parameters` contains the resolved stage parameters.
+- `request.inputs.graph` requires the bound graph. Use `request.inputs.optional('edges', [])` for an optional role.
+- `request.selections('executables')` lists the distinct labels requested by consumers.
+- `request.metadataRow(fields)` produces the keyed row with dependency keys and dimension choices.
+
+Emit ordinary keyed tuples. A selection removes the label from `(key, label, value, ...)` before matching keys. Each bound channel must yield one matching tuple per requested producer run. A single payload resolves to its value and multiple payload fields resolve to a list. Database references retain the original producer key for all selections. Emit metadata separately as `rows`.
 
 ## Results
 
 Each benchmark publishes `runs_<experiment name>.sqlite`. The experiments table stores the source YAML. Graphs, builds and runs have database-local IDs. To compare independent executions, use paths, dimension choices and resolved commits.
 
-All benchmarks write `graphs`, `mt_kahypar_builds`, and `mt_kahypar_runs`. Guided runs also write `region_filter_builds` and `region_filter_runs`. Each partition references the whole graph or the BFS extraction it consumed, and its partitioner build. A guided partition additionally references its filter run and records `natural_edges_cut`. For the whole-graph integration workflow:
+The three original benchmarks write `graphs`, `mt_kahypar_builds`, and `mt_kahypar_runs`. Legacy Region Filter runs also write `region_filter_builds` and `region_filter_runs`. Each partition references the whole graph or the BFS extraction it consumed, and its partitioner build. A legacy guided partition additionally references its filter run and records `natural_edges_cut`. For the whole-graph integration workflow:
 
 ```sql
 SELECT g.path, b.commit_sha, p.cut, p.natural_edges_cut, f.total_natural_edges

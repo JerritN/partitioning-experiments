@@ -1,5 +1,6 @@
 """Check the databases produced by the bundled benchmark examples."""
 import argparse
+import json
 import sqlite3
 from pathlib import Path
 
@@ -56,13 +57,40 @@ def check_bfs(path):
         assert len(pairs) == 12 and all(row[1:] == (2, 2, 1, 1) for row in pairs)
 
 
+def check_coarsening(path):
+    """Check the example for each requested revision, including build reuse across stages."""
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        builds = db.execute("SELECT id, commit_sha, tools, build_options FROM builds").fetchall()
+        assert builds
+        for build, commit, names, options in builds:
+            assert commit and set(json.loads(names)) == {"mt_kahypar", "natural_edges", "voronoi_regions"}
+            assert set(json.loads(options)["target"]) == {
+                "MtKaHyPar", "NaturalEdgesFromRegions", "VoronoiRegionsGenerator"}
+            pairs = db.execute("""
+                SELECT r.seed, e.margin, count(*), count(DISTINCT p.rating_edge_metadata_policy),
+                       min(p.natural_edges_cut BETWEEN 0 AND e.total_natural_edges)
+                FROM mt_kahypar_runs p JOIN natural_edge_runs e ON p.edge_run_id = e.id
+                JOIN voronoi_runs r ON r.id = e.region_run_id
+                WHERE p.build_id = ? AND p.build_id = e.build_id AND e.build_id = r.build_id
+                  AND p.graph_id = e.graph_id AND e.graph_id = r.graph_id
+                GROUP BY r.seed, e.margin ORDER BY r.seed, e.margin
+            """, (build,)).fetchall()
+            assert pairs == [(seed, margin, 2, 2, 1) for seed in (1, 2) for margin in (0, 1)]
+            for table, count in (("voronoi_runs", 2), ("natural_edge_runs", 4), ("mt_kahypar_runs", 8)):
+                assert db.execute(f"SELECT count(*) FROM {table} WHERE build_id = ?", (build,)).fetchone() == (count,)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plain", type=Path)
     parser.add_argument("guided", type=Path)
     parser.add_argument("--bfs", type=Path, help="database from bfs-region-filter.yaml")
+    parser.add_argument("--coarsening", type=Path, help="database from guided-coarsening.yaml")
     args = parser.parse_args()
     check(args.plain, False)
     check(args.guided, True)
     if args.bfs:
         check_bfs(args.bfs)
+    if args.coarsening:
+        check_coarsening(args.coarsening)

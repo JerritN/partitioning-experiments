@@ -4,11 +4,11 @@ import static util.Assertions.*
 
 /** One resolved run. Only explicitly bound artifacts are accessible to the stage. */
 class StageRequest {
-    private final StageRun run
+    private final PlannedRun run
     private final Map selected
     final StageInputs inputs
 
-    StageRequest(StageRun run, Map artifacts, Map selected) {
+    StageRequest(PlannedRun run, Map artifacts, Map selected) {
         this.run = run
         this.selected = selected
         inputs = new StageInputs(run.key, artifacts)
@@ -17,7 +17,12 @@ class StageRequest {
     Object getKey() { run.key }
     Map getParameters() { run.parameters }
     List selections(String output) { selected.getOrDefault(output, []) }
-    List metadataRow(Map fields) { run.metadataRow(fields) }
+
+    /** Keep dependency role names intact for database references. */
+    List metadataRow(Map fields) {
+        def choices = util.SqlPlotResult.sortedJson(run.choices)
+        [key, run.dependencies, util.SqlPlotResult.mergeFields(fields, [dimension_choices: choices])]
+    }
 }
 
 @groovy.transform.TupleConstructor(includeFields=true)

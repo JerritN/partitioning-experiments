@@ -58,7 +58,7 @@ builder.bind(regions, graph: graph.out.graph,
     executable: build.out.executables.select('voronoi_regions'))
 ```
 
-Compile once with `builder.compile().execution()`. Invoke each subworkflow with `execution.requests(stage)` in dependency order and register its named outputs with `execution.register(stage, WORKFLOW.out)`. The request channel provides one object per planned run.
+Compile once with `def experiment = builder.compile()`. Invoke each subworkflow with `experiment.requests(stage)` in dependency order and register its named outputs with `experiment.register(stage, WORKFLOW.out)`. The request channel provides one object per planned run.
 
 - `request.key` identifies the run. Pass it unchanged to processes.
 - `request.parameters` contains the resolved stage parameters.

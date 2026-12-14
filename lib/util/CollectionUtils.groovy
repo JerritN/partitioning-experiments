@@ -17,7 +17,7 @@ class CollectionUtils {
      * Throws an exception if no match is found.
      */
     static Object findFile(Object files, String name) {
-        def match = asList(files).find { it.name == name }
+        def match = asList(files).find { file -> file.name == name }
         assert match != null : "File not found: ${name}"
         return match
     }

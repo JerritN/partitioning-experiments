@@ -1,7 +1,6 @@
 package experiment
 
 import groovy.transform.Immutable
-import static experiment.ExperimentSyntax.*
 import static util.Assertions.*
 
 /** A handle for wiring stages before any channels exist. */
@@ -9,27 +8,28 @@ import static util.Assertions.*
 class Stage {
     String id
 
-    StageOutputs getOut() { new StageOutputs(id) }
+    OutputReferences getOut() { new OutputReferences(id) }
 }
 
 @groovy.transform.TupleConstructor(includeFields=true)
-class StageOutputs {
+class OutputReferences {
     private final String producer
 
-    StageOutput propertyMissing(String name) {
-        assertThat(isIdentifier(name), "Invalid output name: ${name}")
-        new StageOutput(producer, name, null)
+    OutputReference propertyMissing(String name) {
+        assertIdentifier(name, "Invalid output name: ${name}")
+        new OutputReference(producer, name, null)
     }
 }
 
 @Immutable
-class StageOutput {
+class OutputReference {
     String stage
     String name
     String selection
 
-    StageOutput select(String label) {
-        assertThat(selection == null && isName(label), "Invalid selection for ${stage}.${name}: ${label}")
-        new StageOutput(stage, name, label)
+    OutputReference select(String label) {
+        assertThat(selection == null, "Invalid selection for ${stage}.${name}: already selected")
+        assertNonBlank(label, "Invalid selection for ${stage}.${name}: ${label}")
+        new OutputReference(stage, name, label)
     }
 }

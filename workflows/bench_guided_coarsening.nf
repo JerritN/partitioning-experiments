@@ -15,8 +15,8 @@ params {
 workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
-    def inputs = experiment.ExperimentInputs.read(experimentFile)
-    def builder = new experiment.ExperimentBuilder(inputs)
+    def parameters = experiment.ExperimentParameters.read(experimentFile)
+    def builder = new experiment.ExperimentBuilder(parameters)
     def build = builder.stage('build', defaults: params.sources.mt_kahypar,
         overrides: [repository: params.repository, threads: params.build_threads])
     def graph = builder.stage('graph', overrides: [directory: params.graph_dir])
@@ -31,20 +31,20 @@ workflow {
     builder.bind(partition, graph: graph.out.graph, edges: edges.out.edges,
         executable: build.out.executables.select('mt_kahypar'))
 
-    def execution = builder.compile().execution()
-    BUILD_STAGE(execution.requests(build))
-    execution.register(build, BUILD_STAGE.out)
-    GRAPH_STAGE(execution.requests(graph))
-    execution.register(graph, GRAPH_STAGE.out)
-    VORONOI_REGIONS_STAGE(execution.requests(regions))
-    execution.register(regions, VORONOI_REGIONS_STAGE.out)
-    NATURAL_EDGES_STAGE(execution.requests(edges))
-    execution.register(edges, NATURAL_EDGES_STAGE.out)
-    MT_KAHYPAR_STAGE(execution.requests(partition))
-    execution.register(partition, MT_KAHYPAR_STAGE.out)
+    def experiment = builder.compile()
+    BUILD_STAGE(experiment.requests(build))
+    experiment.register(build, BUILD_STAGE.out)
+    GRAPH_STAGE(experiment.requests(graph))
+    experiment.register(graph, GRAPH_STAGE.out)
+    VORONOI_REGIONS_STAGE(experiment.requests(regions))
+    experiment.register(regions, VORONOI_REGIONS_STAGE.out)
+    NATURAL_EDGES_STAGE(experiment.requests(edges))
+    experiment.register(edges, NATURAL_EDGES_STAGE.out)
+    MT_KAHYPAR_STAGE(experiment.requests(partition))
+    experiment.register(partition, MT_KAHYPAR_STAGE.out)
 
     def session = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: session, name: inputs.name, source_filename: experimentFile.name,
+    def experimentFields = [execution_uid: session, name: parameters.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(session, [:], experimentFields)
@@ -72,7 +72,7 @@ workflow {
     ))
 
     publish:
-    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, inputs.name) }
+    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, parameters.name) }
 }
 
 output {

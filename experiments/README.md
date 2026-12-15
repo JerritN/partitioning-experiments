@@ -7,9 +7,10 @@ nextflow run workflows/bench_mt_kahypar.nf --experiment mt-kahypar.yaml
 nextflow run workflows/bench_region_filter_integration.nf --experiment region-filter-integration.yaml
 nextflow run workflows/bench_bfs_region_filter.nf --experiment bfs-region-filter.yaml
 nextflow run workflows/bench_guided_coarsening.nf --experiment guided-coarsening.yaml
+nextflow run workflows/bench_edge_consensus.nf --experiment edge-consensus.yaml
 ```
 
-[Mt-KaHyPar](mt-kahypar.yaml) varies blocks and partition seed on one graph. [Region Filter integration](region-filter-integration.yaml) runs two filter seeds and applies both rating policies to each filter output. All four examples expect `italy.osm.graph`.
+[Mt-KaHyPar](mt-kahypar.yaml) varies blocks and partition seed on one graph. [Region Filter integration](region-filter-integration.yaml) runs two filter seeds and applies both rating policies to each filter output. All five examples expect `italy.osm.graph`.
 
 ## External experiment files
 
@@ -49,6 +50,30 @@ FROM mt_kahypar_runs AS p
 JOIN natural_edge_runs AS e ON e.id = p.edge_run_id
 JOIN voronoi_runs AS r ON r.id = e.region_run_id
 JOIN builds AS b ON b.id = p.build_id;
+```
+
+## Edge consensus
+
+[Edge consensus](edge-consensus.yaml) measures how often the same undirected edge is detected across Voronoi seeds. It uses the guided-coarsening build and tool options. Leave `regions.options.seed` unset. The workflow assigns it from two dimensions.
+
+- `member` contains consecutive integers from 1 to the largest ensemble size. `repetition` contains distinct positive integers. The seed is `(repetition - 1) * member_count + member`. Keep the member count fixed when comparing repetitions across files.
+- `ensemble.size` selects the first N members of each repetition. Sizes 1, 2 and 4 reuse the same four edge lists. One count file per ensemble serves every threshold.
+- `selection.fractions` lists minimum detection fractions from 0 to 1. The workflow rounds each fraction times the ensemble size up to a whole number, with a minimum of one detection. Zero gives the union and one gives the intersection. Fractions yielding the same count run once per ensemble.
+- The example produces eight Voronoi runs, six ensembles, fourteen selections and twenty-eight partitions. Both policies use the same selected edges and partition seed. Add a dimension referenced by `partition.options.seed` to repeat each comparison.
+
+The `ensemble_members` table links each ensemble to its contributing `natural_edge_runs`. Join on `selection_id` to compare partitions using the same edge set.
+
+```sql
+SELECT e.id AS ensemble, e.size, s.minimum_occurrences, e.distinct_edges,
+       s.total_natural_edges, b.cut AS baseline_cut, p.cut AS guided_cut,
+       100.0 * (b.cut - p.cut) / NULLIF(b.cut, 0) AS improvement_pct
+FROM edge_ensembles e
+JOIN edge_selections s ON s.ensemble_id = e.id
+JOIN mt_kahypar_runs p ON p.selection_id = s.id
+JOIN mt_kahypar_runs b USING (selection_id, seed, k)
+WHERE b.rating_edge_metadata_policy = 'ignore'
+  AND p.rating_edge_metadata_policy = 'natural_edge_contribute_zero'
+ORDER BY e.size, e.id, s.minimum_occurrences;
 ```
 
 ## Composing relations
@@ -96,7 +121,15 @@ def ensembles = edges.join(spec.dimension('size'))
 
 This assumes numeric seeds starting at one and graphs independent of the seed. Each remaining assignment with at least one match gets a list at `edges.file` ordered by seed. Collecting `col.edges` instead gives a list of complete maps at `edges`. With no paths, each top-level column becomes a list. Grouping waits for the upstream channel to close.
 
-`database.RelationTable` pairs an input relation's dimensions with its keyed metadata channel. Each `references` call projects the key onto the parent table's dimensions. A grouped result with multiple contributing parents would need a separate membership table.
+`database.RelationTable` pairs an input relation's dimensions with its keyed metadata channel. Each `references` call projects the key onto the parent table's dimensions. For a membership table, pass the relation before grouping and omit the metadata channel. Each row then records its references and dimension choices. For metadata already present in a relation, use column references, expressions or constants in `fields`.
+
+```groovy
+def ensembleTable = new database.RelationTable('edge_ensembles', ensembles)
+    .fields(size: col.ensemble.size, distinct_edges: { row -> util.FileUtils.countRows(row.ensemble.counts) })
+def memberTable = new database.RelationTable('ensemble_members', members)
+    .references('ensemble_id', ensembleTable)
+    .references('edge_run_id', edgeTable)
+```
 
 ## Results
 

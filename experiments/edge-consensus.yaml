@@ -1,0 +1,26 @@
+name: edge-consensus-example
+dimensions:
+  repetition: [1, 2]
+  member: [1, 2, 3, 4]
+  size: [1, 2, 4]
+  policy:
+    baseline: ignore
+    zero: natural_edge_contribute_zero
+
+parameters:
+  graph: {path: italy.osm.graph}
+  regions:
+    options: {regions: 16, lloyd_iterations: 3, threads: 1}
+  edges:
+    options: {terminal_fraction: 0.3, margin: 0, threads: 1}
+  ensemble: {size: "${size}"}
+  selection: {fractions: [0, 0.25, 0.5, 0.75, 1]}
+  partition:
+    options:
+      blocks: 8
+      threads: 1
+      seed: 1
+      epsilon: 0.03
+      objective: cut
+      preset_type: default
+      c_rating_edge_metadata: "${policy}"

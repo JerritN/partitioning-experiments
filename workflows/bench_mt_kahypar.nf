@@ -1,7 +1,7 @@
-include { graphFiles; toolFiles; resultTable; graphTable; buildTable; partitionOptions; partitionTable; singleBuild } from './lib/benchmark.nf'
-include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
-include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
-include { BUILD_TOOLS as BUILD_PARTITIONER } from '../subworkflows/build/build_tools.nf'
+include { GRAPHS } from '../subworkflows/benchmark/graphs.nf'
+include { BUILD } from '../subworkflows/benchmark/build.nf'
+include { PARTITION } from '../subworkflows/benchmark/partition.nf'
+include { RESULTS } from '../subworkflows/benchmark/results.nf'
 
 params {
     experiment: String
@@ -15,41 +15,32 @@ workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
     def spec = experiment.ExperimentParameters.read(experimentFile)
-    def graphs = graphFiles(spec, params.graph_dir)
+    def col = new relation.Column()
+    def localBuild = [repository: params.repository, threads: params.build_threads]
 
-    def builds = singleBuild(spec, 'build_partitioner', params.repository, params.build_threads,
-        params.mt_kahypar_revision, 'mt_kahypar', params.mt_kahypar)
-    BUILD_PARTITIONER(builds.tuples('build.params', 'build.targets'))
-    def tools = toolFiles(builds, BUILD_PARTITIONER.out.executables)
+    def graphInput = spec.parameters('graph')
+    GRAPHS(graphInput.tuples(col.graph.path), params.graph_dir)
+    def graphs = graphInput.attach(col.graph.file.from(GRAPHS.out.graph))
 
-    def partitionInput = graphs.join(tools.fix(tool: 'mt_kahypar'))
-        .join(spec.parameters('partition'))
-        .withColumn('partition.options') { row -> partitionOptions(row['partition.params'].options, false) }
-    MT_KAHYPAR(partitionInput.rows.map { row ->
-        tuple(row.key, row['build.executable'], row['graph.file'], [], [], row['partition.options'])
-    })
-    def partitions = partitionInput.extend('partition.result': MT_KAHYPAR.out.result,
-        'partition.file': MT_KAHYPAR.out.partition)
+    def builds = spec.parameters('build_partitioner', overrides: localBuild,
+        defaults: params.sources.partitioner + [revision: params.mt_kahypar_revision])
+    BUILD(builds.tuples(col.build_partitioner, ['mt_kahypar']))
+    def tools = builds.select().expand('tool', ['mt_kahypar'])
+        .attach(col.executable.from(BUILD.out.executables))
 
-    def session = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: session, name: spec.name, source_filename: experimentFile.name,
-        definition_yaml: experimentFile.getText('UTF-8')]
-    def experimentTable = new database.Table(name: 'experiments')
-    experimentTable.addRow(session, [:], experimentFields)
+    def partitionInput = graphs.join(tools.fix(tool: 'mt_kahypar')).join(spec.parameters('partition'))
+    PARTITION(partitionInput.tuples(col.executable, col.graph.file, [], col.partition.options))
 
-    def runs = partitionTable(partitions, [
-        graph_id: ['graphs', graphs],
-        build_id: ['mt_kahypar_builds', builds]
-    ])
+    def graphTable = new database.RelationTable('graphs', graphInput, GRAPHS.out.metadata)
+    def buildTable = new database.RelationTable('mt_kahypar_builds', builds, BUILD.out.metadata)
+    def runs = new database.RelationTable('mt_kahypar_runs', partitionInput, PARTITION.out.metadata)
+        .references('graph_id', graphTable)
+        .references('build_id', buildTable)
 
-    WRITE_DATABASE(channel.value(experimentTable).mix(
-        graphTable(graphs),
-        buildTable('mt_kahypar_builds', builds, BUILD_PARTITIONER.out.builds),
-        runs
-    ))
+    RESULTS(spec.name, experimentFile, [graphTable, buildTable, runs])
 
     publish:
-    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, spec.name) }
+    run_database = RESULTS.out.result
 }
 
 output {

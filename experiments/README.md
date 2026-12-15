@@ -53,37 +53,50 @@ JOIN builds AS b ON b.id = p.build_id;
 
 ## Composing relations
 
-Each workflow owns its intermediate relations. A relation describes its dimensions and columns and carries a Nextflow channel of rows. The row key is a map of dimension labels. Column names such as `regions.partition` are literal strings. Use `row.key.seed` to read a label and `row['regions.partition']` to read a column.
+Each main workflow owns its joins and projections. A row has a key of dimension labels and a tree of values. For example, `row.key.region_seed` identifies the choice while `row.regions.options.seed` is the option passed to the generator. These can differ when a dimension maps names to values.
+
+Use a column reference to describe a path before rows arrive. The shared subworkflows in `subworkflows/benchmark` take keyed Nextflow channels. They prepare tool calls and return keyed artifacts and metadata. The caller chooses where to put the artifacts.
 
 ```groovy
-def input = graphs.join(tools.fix(tool: 'voronoi_regions'))
-    .join(spec.parameters('regions'))
-    .withColumn('regions.options') { row -> row['regions.params'].options }
-
-VORONOI_REGIONS_GENERATOR(input.tuples('build.executable', 'graph.file', 'regions.options'))
-
-def regions = input.drop('build.executable')
-    .extend('regions.partition': VORONOI_REGIONS_GENERATOR.out.partition)
+def col = new relation.Column()
+def input = graphs.join(tools.fix(tool: 'voronoi_regions')).join(spec.parameters('regions'))
+REGIONS(input.tuples(col.executable, col.graph.file, col.regions.options))
+def regions = input.drop(col.executable).attach(col.regions.partition.from(REGIONS.out.partition))
 ```
 
-- `spec.parameters('regions')` creates a `regions.params` column. Nested maps merge in order of increasing priority from `defaults` through YAML to `overrides`. Lists and scalar values replace earlier values. Only references remaining after the merge introduce dimensions. Use `spec.ref('size', 'blocks')` for workflow-defined references.
+- `spec.parameters('regions')` places the group directly under `regions`. Nested maps merge in order of increasing priority from defaults through YAML to overrides. Lists and scalars replace earlier values. Only references remaining after the merge introduce dimensions. In a workflow, use `spec.dim.size.blocks` for the YAML reference `${size.blocks}`.
 - `spec.dimension('seed')` gives each choice a row keyed by its label and a column named `seed` containing the associated value. A constant group has one row with an empty key.
-- `join` matches all shared dimension labels and crosses independent dimensions. Use `select`, `drop` or `rename` to resolve duplicate columns explicitly. These operations preserve all dimensions.
-- `where` filters rows. `fix(tool: 'mt_kahypar')` also removes the fixed dimension. The build workflow explicitly lists targets, then `expand` introduces a tool dimension for its executable outputs.
-- `tuples` prepends the row key to the requested columns. For custom inputs use `rows.map`. Each channel passed to `extend` must emit exactly one keyed value per input row. Missing or duplicate keys fail the workflow.
-- `collectOver` removes one dimension and collects each selected column into a list ordered by the removed label. It waits for the upstream channel to close. Rejoin shared data such as graph files after grouping.
+- `join` matches all shared labels and crosses independent dimensions. Disjoint paths can share a namespace. A duplicate leaf or a conflict between a map and a scalar fails when matching rows meet.
+- `expand('tool', targets)` introduces a label for each target. `fix(tool: 'mt_kahypar')` selects that label and removes the dimension. `where` filters rows without changing their keys.
+- `tuples` prepends the row key. Each channel passed to `attach` must emit exactly one keyed value per input row. Missing or duplicate keys fail the workflow.
 
-For example, to group edge files for an ensemble with numeric seed labels and a new dimension named `size`:
+### Projections
+
+A bare column keeps its original path. Write `destination.from(source)` to change it. All sources read the original row, so simultaneous swaps work. The following projections both produce a nested map with `graph` and `c.v`.
+
+```groovy
+def projected = input.project(col.graph, col.c.v.from(col.a.b.v))
+def equivalent = input.project(graph: col.graph, c: [v: col.a.b.v])
+```
+
+- `project` keeps just the specified fields. `select` is a shorthand for keeping existing paths. `extend` adds fields, `rename` moves them and `drop` removes them. All preserve the key. A path can identify a whole subtree.
+- Expressions can include lists, maps, literal strings, references and closures such as `col.count.from { row -> row.files.size() }`. Use `col['segments']` for a name reserved by the reference object. Use `row[col.graph.file]` for checked lookup inside a closure.
+- Duplicate or overlapping destinations such as `col.a` and `col.a.b` fail immediately. The library checks source paths against the actual rows as they arrive. Treat nested values as read-only when writing closures.
+
+### Grouping
+
+To gather edge files from a subset of seeds, specify which paths to collect.
 
 ```groovy
 def ensembles = edges.join(spec.dimension('size'))
-    .where { row -> row.key.seed <= row['size'] }
-    .select('edges.file')
-    .collectOver('seed')
+    .where { row -> row.key.seed <= row.size }
+    .collectOver('seed', col.edges.file)
     .join(graphs)
 ```
 
-This example assumes seeds numbered from one and a graph relation independent of the seed. The grouped relation has one row per remaining assignment with at least one match. Database helpers in `workflows/lib/benchmark.nf` recover single-parent foreign keys by projecting a row key onto the referenced relation's dimensions. A grouped result with multiple contributing parents would need a separate membership table.
+This assumes numeric seeds starting at one and graphs independent of the seed. Each remaining assignment with at least one match gets a list at `edges.file` ordered by seed. Collecting `col.edges` instead gives a list of complete maps at `edges`. With no paths, each top-level column becomes a list. Grouping waits for the upstream channel to close.
+
+`database.RelationTable` pairs an input relation's dimensions with its keyed metadata channel. Each `references` call projects the key onto the parent table's dimensions. A grouped result with multiple contributing parents would need a separate membership table.
 
 ## Results
 

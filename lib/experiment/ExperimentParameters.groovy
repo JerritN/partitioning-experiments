@@ -5,6 +5,7 @@ import relation.Relation
 import static util.Assertions.*
 
 class ExperimentParameters {
+    final DimensionReference dim = new DimensionReference()
     final String name
     final Map dimensions
     private final Map groups
@@ -40,16 +41,16 @@ class ExperimentParameters {
         def names = new LinkedHashSet()
         def template = transform(merged) { value ->
             def parsed = parseReference(value)
-            if (parsed instanceof DimensionReference) names.add(parsed.dimension)
+            if (parsed instanceof DimensionReference) names.add(parsed.segments.first())
             parsed
         }
         def relation = Relation.constant()
         names.each { name -> relation = relation.join(dimension(name).select()) }
-        relation.withColumn("${id}.params") { row ->
+        relation.project([(id): { row ->
             transform(template) { value ->
                 value instanceof DimensionReference ? value.resolve(dimensions, row.key, id) : value
             }
-        }
+        }])
     }
 
     private static Object transform(value, Closure leaf) {
@@ -72,10 +73,6 @@ class ExperimentParameters {
         labels.collectEntries { label -> [(label): label] }
     }
 
-    DimensionReference ref(String dimension, String... fields) {
-        new DimensionReference(dimension, fields.toList())
-    }
-
     private static Map merge(Map base, Map changes) {
         def result = new LinkedHashMap(base)
         changes.each { key, value ->
@@ -96,6 +93,6 @@ class ExperimentParameters {
         assertThat(match.matches(), "Expected a whole-value dimension reference: ${value}")
         def path = match.group(1).tokenize('.')
 
-        return new DimensionReference(path.first(), path.tail())
+        return new DimensionReference(path)
     }
 }

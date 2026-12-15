@@ -7,7 +7,7 @@ dimensions:
     baseline: ignore
     zero: natural_edge_contribute_zero
 
-stages:
+parameters:
   graph: {path: italy.osm.graph}
   extract:
     target_weight: "${target_weight}"

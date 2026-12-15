@@ -3,7 +3,7 @@ dimensions:
   blocks: [8, 16]
   partition_seed: [1, 2]
 
-stages:
+parameters:
   graph: {path: italy.osm.graph}
   partition:
     options:

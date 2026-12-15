@@ -81,12 +81,52 @@ def check_coarsening(path):
                 assert db.execute(f"SELECT count(*) FROM {table} WHERE build_id = ?", (build,)).fetchone() == (count,)
 
 
+def check_consensus(path):
+    """Check nested membership, threshold deduplication and paired policies."""
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        for table, count in (("graphs", 1), ("builds", 1), ("voronoi_runs", 8),
+                             ("natural_edge_runs", 8), ("edge_ensembles", 6),
+                             ("ensemble_members", 14), ("edge_selections", 14), ("mt_kahypar_runs", 28)):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (count,)
+
+        groups = db.execute("SELECT id, dimension_choices, size, distinct_edges FROM edge_ensembles").fetchall()
+        seen = set()
+        for ensemble, choices, size, distinct in groups:
+            key = json.loads(choices)
+            repetition = key["repetition"]
+            assert key == {"repetition": repetition, "size": size}
+            seen.add((repetition, size))
+            members = db.execute("""
+                SELECT r.seed, e.total_natural_edges FROM ensemble_members m
+                JOIN natural_edge_runs e ON m.edge_run_id = e.id
+                JOIN voronoi_runs r ON e.region_run_id = r.id
+                WHERE m.ensemble_id = ? ORDER BY r.seed
+            """, (ensemble,)).fetchall()
+            assert [seed for seed, _ in members] == [(repetition - 1) * 4 + i for i in range(1, size + 1)]
+            selections = db.execute("""
+                SELECT s.minimum_occurrences, s.total_natural_edges, count(p.id),
+                       count(DISTINCT p.rating_edge_metadata_policy),
+                       min(p.natural_edges_cut BETWEEN 0 AND s.total_natural_edges)
+                FROM edge_selections s JOIN mt_kahypar_runs p ON p.selection_id = s.id
+                WHERE s.ensemble_id = ? GROUP BY s.id ORDER BY s.minimum_occurrences
+            """, (ensemble,)).fetchall()
+            assert [row[0] for row in selections] == list(range(1, size + 1))
+            assert all(row[2:] == (2, 2, 1) for row in selections)
+            totals = [row[1] for row in selections]
+            assert totals[0] == distinct and totals == sorted(totals, reverse=True)
+            # An edge appearing k times passes exactly k of the example's thresholds.
+            assert sum(totals) == sum(count for _, count in members)
+        assert seen == {(rep, size) for rep in (1, 2) for size in (1, 2, 4)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plain", type=Path)
     parser.add_argument("guided", type=Path)
     parser.add_argument("--bfs", type=Path, help="database from bfs-region-filter.yaml")
     parser.add_argument("--coarsening", type=Path, help="database from guided-coarsening.yaml")
+    parser.add_argument("--consensus", type=Path, help="database from edge-consensus.yaml")
     args = parser.parse_args()
     check(args.plain, False)
     check(args.guided, True)
@@ -94,3 +134,5 @@ if __name__ == "__main__":
         check_bfs(args.bfs)
     if args.coarsening:
         check_coarsening(args.coarsening)
+    if args.consensus:
+        check_consensus(args.consensus)

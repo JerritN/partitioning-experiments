@@ -1,9 +1,10 @@
-include { VORONOI_REGIONS_STAGE } from '../subworkflows/stages/voronoi_regions_stage.nf'
-include { NATURAL_EDGES_STAGE } from '../subworkflows/stages/natural_edges_stage.nf'
-include { GRAPH_STAGE } from '../subworkflows/stages/graph_stage.nf'
-include { BUILD_STAGE } from '../subworkflows/stages/build_stage.nf'
-include { MT_KAHYPAR_STAGE } from '../subworkflows/stages/mt_kahypar_stage.nf'
+include { graphFiles; toolFiles; resultTable; graphTable; buildTable; partitionOptions; partitionTable } from './lib/benchmark.nf'
+include { MT_KAHYPAR } from '../modules/mt_kahypar.nf'
 include { WRITE_DATABASE } from '../subworkflows/write_database.nf'
+include { SPLIT_EDGES_BY_PARTITION } from '../modules/split_edges_by_partition.nf'
+include { VORONOI_REGIONS_GENERATOR } from '../modules/voronoi_regions_generator.nf'
+include { NATURAL_EDGES_FROM_REGIONS } from '../modules/natural_edges_from_regions.nf'
+include { BUILD_TOOLS } from '../subworkflows/build/build_tools.nf'
 
 params {
     experiment: String
@@ -15,64 +16,75 @@ params {
 workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
-    def parameters = experiment.ExperimentParameters.read(experimentFile)
-    def builder = new experiment.ExperimentBuilder(parameters)
-    def build = builder.stage('build', defaults: params.sources.mt_kahypar,
+    def spec = experiment.ExperimentParameters.read(experimentFile)
+    def graphs = graphFiles(spec, params.graph_dir)
+
+    def builds = spec.parameters('build', defaults: params.sources.mt_kahypar,
         overrides: [repository: params.repository, threads: params.build_threads])
-    def graph = builder.stage('graph', overrides: [directory: params.graph_dir])
-    def regions = builder.stage('regions')
-    def edges = builder.stage('edges')
-    def partition = builder.stage('partition')
+        .withColumn('build.targets') { row -> ['mt_kahypar', 'natural_edges', 'voronoi_regions'] }
+    BUILD_TOOLS(builds.tuples('build.params', 'build.targets'))
+    def tools = toolFiles(builds, BUILD_TOOLS.out.executables)
 
-    builder.bind(regions, graph: graph.out.graph,
-        executable: build.out.executables.select('voronoi_regions'))
-    builder.bind(edges, graph: graph.out.graph, partition: regions.out.partition,
-        executable: build.out.executables.select('natural_edges'))
-    builder.bind(partition, graph: graph.out.graph, edges: edges.out.edges,
-        executable: build.out.executables.select('mt_kahypar'))
+    def regionInput = graphs.join(tools.fix(tool: 'voronoi_regions'))
+        .join(spec.parameters('regions'))
+        .withColumn('regions.options') { row -> row['regions.params'].options }
+    VORONOI_REGIONS_GENERATOR(regionInput.tuples('build.executable', 'graph.file', 'regions.options'))
+    def regions = regionInput.drop('build.executable')
+        .extend('regions.partition': VORONOI_REGIONS_GENERATOR.out.partition)
 
-    def experiment = builder.compile()
-    BUILD_STAGE(experiment.requests(build))
-    experiment.register(build, BUILD_STAGE.out)
-    GRAPH_STAGE(experiment.requests(graph))
-    experiment.register(graph, GRAPH_STAGE.out)
-    VORONOI_REGIONS_STAGE(experiment.requests(regions))
-    experiment.register(regions, VORONOI_REGIONS_STAGE.out)
-    NATURAL_EDGES_STAGE(experiment.requests(edges))
-    experiment.register(edges, NATURAL_EDGES_STAGE.out)
-    MT_KAHYPAR_STAGE(experiment.requests(partition))
-    experiment.register(partition, MT_KAHYPAR_STAGE.out)
+    def edgeInput = regions.join(tools.fix(tool: 'natural_edges'))
+        .join(spec.parameters('edges', defaults: [options: [:]]))
+        .withColumn('edges.options') { row -> row['edges.params'].options }
+    NATURAL_EDGES_FROM_REGIONS(edgeInput.tuples('build.executable', 'graph.file', 'regions.partition', 'edges.options'))
+    def edges = edgeInput.drop('build.executable').extend('edges.file': NATURAL_EDGES_FROM_REGIONS.out.edges)
+
+    def partitionInput = edges.join(tools.fix(tool: 'mt_kahypar'))
+        .join(spec.parameters('partition'))
+        .withColumn('partition.options') { row -> partitionOptions(row['partition.params'].options, true) }
+    MT_KAHYPAR(partitionInput.rows.map { row ->
+        tuple(row.key, row['build.executable'], row['graph.file'], [], row['edges.file'], row['partition.options'])
+    })
+    def completed = partitionInput.extend('partition.result': MT_KAHYPAR.out.result,
+        'partition.file': MT_KAHYPAR.out.partition)
+    SPLIT_EDGES_BY_PARTITION(completed.tuples('partition.file', 'edges.file'))
+    def partitions = completed.extend('partition.cut_edges': SPLIT_EDGES_BY_PARTITION.out.between)
 
     def session = workflow.sessionId.toString()
-    def experimentFields = [execution_uid: session, name: parameters.name, source_filename: experimentFile.name,
+    def experimentFields = [execution_uid: session, name: spec.name, source_filename: experimentFile.name,
         definition_yaml: experimentFile.getText('UTF-8')]
     def experimentTable = new database.Table(name: 'experiments')
     experimentTable.addRow(session, [:], experimentFields)
 
-    def graphs = new database.Table(name: 'graphs', identity: graph)
-    def builds = new database.Table(name: 'builds', identity: build)
-    def regionRuns = new database.Table(name: 'voronoi_runs', identity: regions)
-        .references('graph_id', graph, from: 'graph')
-        .references('build_id', build, from: 'executable')
-    def edgeRuns = new database.Table(name: 'natural_edge_runs', identity: edges)
-        .references('graph_id', graph, from: 'graph')
-        .references('build_id', build, from: 'executable')
-        .references('region_run_id', regions, from: 'partition')
-    def partitionRuns = new database.Table(name: 'mt_kahypar_runs', identity: partition)
-        .references('graph_id', graph, from: 'graph')
-        .references('build_id', build, from: 'executable')
-        .references('edge_run_id', edges, from: 'edges')
+    def regionTable = resultTable('voronoi_runs', regions, [
+        graph_id: ['graphs', graphs], build_id: ['builds', builds]
+    ]) { row ->
+        def opts = row['regions.options']
+        [regions: opts.regions, seed: opts.seed, lloyd_iterations: opts.lloyd_iterations,
+            options: util.SqlPlotResult.sortedJson(opts)]
+    }
+    def edgeTable = resultTable('natural_edge_runs', edges, [
+        graph_id: ['graphs', graphs], build_id: ['builds', builds], region_run_id: ['voronoi_runs', regions]
+    ]) { row ->
+        def opts = row['edges.options']
+        [terminal_fraction: opts.terminal_fraction, margin: opts.margin,
+            options: util.SqlPlotResult.sortedJson(opts), total_natural_edges: util.FileUtils.countRows(row['edges.file'])]
+    }
+    def runs = partitionTable(partitions, [
+        graph_id: ['graphs', graphs],
+        build_id: ['builds', builds],
+        edge_run_id: ['natural_edge_runs', edges]
+    ])
 
     WRITE_DATABASE(channel.value(experimentTable).mix(
-        graphs.collectRows(GRAPH_STAGE.out.rows),
-        builds.collectRows(BUILD_STAGE.out.rows),
-        regionRuns.collectRows(VORONOI_REGIONS_STAGE.out.rows),
-        edgeRuns.collectRows(NATURAL_EDGES_STAGE.out.rows),
-        partitionRuns.collectRows(MT_KAHYPAR_STAGE.out.rows)
+        graphTable(graphs),
+        buildTable('builds', builds, BUILD_TOOLS.out.builds),
+        regionTable,
+        edgeTable,
+        runs
     ))
 
     publish:
-    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, parameters.name) }
+    run_database = WRITE_DATABASE.out.database.map { file -> tuple(file, spec.name) }
 }
 
 output {

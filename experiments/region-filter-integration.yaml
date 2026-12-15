@@ -5,7 +5,7 @@ dimensions:
     baseline: ignore
     zero: natural_edge_contribute_zero
 
-stages:
+parameters:
   graph: {path: italy.osm.graph}
   filter:
     options: {k: 8, seed: "${filter_seed}"}

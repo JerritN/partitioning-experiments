@@ -15,30 +15,32 @@ nextflow run workflows/bench_guided_coarsening.nf --experiment guided-coarsening
 
 `--experiment` accepts an absolute path or a path relative to the Nextflow launch directory. A bare filename is also looked up in this examples directory if it is absent from the launch directory. If a batch wrapper changes directory before invoking Nextflow, pass the absolute YAML path computed before changing directory. Graph paths in the YAML resolve against `--graph_dir`.
 
-[Experiment definitions, results, and plot templates](https://github.com/JerritN/graph-partitioning-natural-edges) are maintained separately. Archived YAML files using an ordered stage list can be rerun with the benchmarks at [7ecbcd9](https://github.com/JerritN/partitioning-experiments/tree/7ecbcd9f8b86bbfed7d9890c6bac2152a5626226). To migrate a linear definition, key its stage input maps by the names below. Preserve dimension labels and represent repetitions by referencing the repetition dimension alongside the options map.
+[Experiment definitions, results, and plot templates](https://github.com/JerritN/graph-partitioning-natural-edges) are maintained separately. Archived YAML files using an ordered stage list can be rerun with the benchmarks at [7ecbcd9](https://github.com/JerritN/partitioning-experiments/tree/7ecbcd9f8b86bbfed7d9890c6bac2152a5626226). To migrate a linear definition, put its named parameter groups under `parameters`. Preserve dimension labels and represent repetitions by referencing the repetition dimension alongside the options map.
 
 ## Experiment format
 
-The workflow defines the dependency graph. Each YAML file supplies a name, optional dimensions, and a map of stage inputs. All workflows use `graph` and `partition`. The two legacy Region Filter workflows also use `filter`. Their build stages `build_partitioner` and `build_filter` accept an optional `revision` input, with defaults taken from Nextflow configuration.
+The workflow defines the dependency graph. Each YAML file supplies a name, optional dimensions, and a map of named `parameters`. All workflows use `graph` and `partition`. The two legacy Region Filter workflows also use `filter`. Their build groups `build_partitioner` and `build_filter` accept an optional `revision` input, with defaults taken from Nextflow configuration.
 
-Each dimension is a list of labels or a map of labels to values. Use whole-value references such as `${seed}` or `${size.blocks}` in a stage input. A stage runs once per combination of dimensions referenced by itself and its producers. A partition-only variation therefore reuses its graph, executable and filter output.
+Each dimension is a list of labels or a map of labels to values. Use whole-value references such as `${seed}` or `${size.blocks}` in a parameter group. The workflow expands a group when it requests it, so a file can contain extra groups for other workflows. The old `stages` map is accepted as an alias. Supplying both names is an error.
+
+A process receives one input tuple per row of its input relation. A partition-only variation therefore reuses its graph, executable and filter output.
 
 ## Guided coarsening
 
 [Guided coarsening](guided-coarsening.yaml) generates two Voronoi partitions, detects natural edges at two margins per partition, then evaluates two policies per edge list. All eight partition runs use the same graph and build. The generator takes an explicit region count in `regions.options.regions`. The legacy filter's `U` also affected cut detection and has no direct equivalent here.
 
-The workflow builds the three selected tools together from `params.sources.mt_kahypar`. Set `--repository` to a local checkout containing the pinned commit. The example uses the project's minimal preset with graph features enabled. To compare revisions, add a dimension and a build entry alongside the existing stages. Both commits must provide the selected targets.
+The workflow builds the three selected tools together from `params.sources.mt_kahypar`. Set `--repository` to a local checkout containing the pinned commit. The example uses the project's minimal preset with graph features enabled. To compare revisions, add a dimension and a build entry alongside the existing parameter groups. Both commits must provide the selected targets.
 
 ```yaml
 dimensions:
   revision: {current: guided-coarsening, previous: "guided-coarsening~1"}
-stages:
+parameters:
   build:
     revision: "${revision}"
     definitions: {KAHYPAR_DOWNLOAD_TBB: true}
 ```
 
-The optional build snippet enables CMake's TBB download for machines without TBB development files. The YAML may also change the preset, definitions and tool mappings. The workflow supplies the local repository and build threads. Each planned build has one `builds` row recording its requested revision, commit, selected tools, repository and CMake options. Use the foreign keys to compare policies on the same detected edges.
+The optional build snippet enables CMake's TBB download for machines without TBB development files. The YAML may also change the preset, definitions and tool mappings. The workflow supplies the local repository and build threads. Each build has one `builds` row recording its requested revision, commit, selected tools, repository and CMake options. Use the foreign keys to compare policies on the same detected edges.
 
 ```sql
 SELECT b.commit_sha, r.seed AS region_seed, r.regions, e.margin,
@@ -49,24 +51,39 @@ JOIN voronoi_runs AS r ON r.id = e.region_run_id
 JOIN builds AS b ON b.id = p.build_id;
 ```
 
-## Writing a benchmark stage
+## Composing relations
 
-`builder.stage('build', defaults: source, overrides: [threads: 4])` reads the YAML entry with the same ID automatically. Parameters merge recursively in order of increasing priority, from workflow defaults through YAML to workflow overrides. Lists and scalars replace earlier values. The planner discovers dimensions after merging. Workflow maps can reference dimensions with `builder.ref('revision')`.
+Each workflow owns its intermediate relations. A relation describes its dimensions and columns and carries a Nextflow channel of rows. The row key is a map of dimension labels. Column names such as `regions.partition` are literal strings. Use `row.key.seed` to read a label and `row['regions.partition']` to read a column.
 
 ```groovy
-builder.bind(regions, graph: graph.out.graph,
-    executable: build.out.executables.select('voronoi_regions'))
+def input = graphs.join(tools.fix(tool: 'voronoi_regions'))
+    .join(spec.parameters('regions'))
+    .withColumn('regions.options') { row -> row['regions.params'].options }
+
+VORONOI_REGIONS_GENERATOR(input.tuples('build.executable', 'graph.file', 'regions.options'))
+
+def regions = input.drop('build.executable')
+    .extend('regions.partition': VORONOI_REGIONS_GENERATOR.out.partition)
 ```
 
-Compile once with `def experiment = builder.compile()`. Invoke each subworkflow with `experiment.requests(stage)` in dependency order and register its named outputs with `experiment.register(stage, WORKFLOW.out)`. The request channel provides one object per planned run.
+- `spec.parameters('regions')` creates a `regions.params` column. Nested maps merge in order of increasing priority from `defaults` through YAML to `overrides`. Lists and scalar values replace earlier values. Only references remaining after the merge introduce dimensions. Use `spec.ref('size', 'blocks')` for workflow-defined references.
+- `spec.dimension('seed')` gives each choice a row keyed by its label and a column named `seed` containing the associated value. A constant group has one row with an empty key.
+- `join` matches all shared dimension labels and crosses independent dimensions. Use `select`, `drop` or `rename` to resolve duplicate columns explicitly. These operations preserve all dimensions.
+- `where` filters rows. `fix(tool: 'mt_kahypar')` also removes the fixed dimension. The build workflow explicitly lists targets, then `expand` introduces a tool dimension for its executable outputs.
+- `tuples` prepends the row key to the requested columns. For custom inputs use `rows.map`. Each channel passed to `extend` must emit exactly one keyed value per input row. Missing or duplicate keys fail the workflow.
+- `collectOver` removes one dimension and collects each selected column into a list ordered by the removed label. It waits for the upstream channel to close. Rejoin shared data such as graph files after grouping.
 
-- `request.key` identifies the run. Pass it unchanged to processes.
-- `request.parameters` contains the resolved stage parameters.
-- `request.inputs.graph` requires the bound graph. Use `request.inputs.optional('edges', [])` for an optional role.
-- `request.selections('executables')` lists the distinct labels requested by consumers.
-- `request.metadataRow(fields)` produces the keyed row with dependency keys and dimension choices.
+For example, to group edge files for an ensemble with numeric seed labels and a new dimension named `size`:
 
-Emit ordinary keyed tuples. A selection removes the label from `(key, label, value, ...)` before matching keys. Each bound channel must yield one matching tuple per requested producer run. A single payload resolves to its value and multiple payload fields resolve to a list. Database references retain the original producer key for all selections. Emit metadata separately as `rows`.
+```groovy
+def ensembles = edges.join(spec.dimension('size'))
+    .where { row -> row.key.seed <= row['size'] }
+    .select('edges.file')
+    .collectOver('seed')
+    .join(graphs)
+```
+
+This example assumes seeds numbered from one and a graph relation independent of the seed. The grouped relation has one row per remaining assignment with at least one match. Database helpers in `workflows/lib/benchmark.nf` recover single-parent foreign keys by projecting a row key onto the referenced relation's dimensions. A grouped result with multiple contributing parents would need a separate membership table.
 
 ## Results
 

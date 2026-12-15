@@ -6,7 +6,7 @@ dimensions:
     baseline: ignore
     zero: natural_edge_contribute_zero
 
-stages:
+parameters:
   graph: {path: italy.osm.graph}
   regions:
     options: {regions: 16, seed: "${region_seed}", lloyd_iterations: 3, threads: 1}

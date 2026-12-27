@@ -9,8 +9,10 @@ dimensions:
 parameters:
   graph: {path: italy.osm.graph}
   regions:
-    options: {regions: 16, seed: "${region_seed}", lloyd_iterations: 3, threads: 1}
+    method: voronoi-regions
+    options: {num_regions: 16, seed: "${region_seed}", lloyd_iterations: 3, threads: 1}
   edges:
+    method: region-cuts
     options: {terminal_fraction: 0.3, margin: "${margin}", threads: 1}
   partition:
     options:

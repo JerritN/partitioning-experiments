@@ -1,17 +1,17 @@
-include { VORONOI_REGIONS_GENERATOR } from '../../modules/voronoi_regions_generator.nf'
+include { GENERATE_REGIONS } from '../../modules/natural_cuts/generate_regions.nf'
 
-/** Generate Voronoi regions for (key, executable, graph, options). */
+/** Generate regions for (key, executable, graph, method, options). */
 workflow REGIONS {
     take:
     requests
 
     main:
-    VORONOI_REGIONS_GENERATOR(requests)
+    GENERATE_REGIONS(requests)
 
     emit:
-    partition = VORONOI_REGIONS_GENERATOR.out.partition
-    metadata = requests.map { key, _exe, _graph, opts ->
-        tuple(key, [regions: opts.regions, seed: opts.seed, lloyd_iterations: opts.lloyd_iterations,
+    partition = GENERATE_REGIONS.out.partition
+    metadata = requests.map { key, _exe, _graph, method, opts ->
+        tuple(key, [method: method, regions: opts.num_regions, seed: opts.seed, lloyd_iterations: opts.lloyd_iterations,
             options: util.SqlPlotResult.sortedJson(opts)])
     }
 }

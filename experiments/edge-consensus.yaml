@@ -10,8 +10,10 @@ dimensions:
 parameters:
   graph: {path: italy.osm.graph}
   regions:
-    options: {regions: 16, lloyd_iterations: 3, threads: 1}
+    method: voronoi-regions
+    options: {num_regions: 16, lloyd_iterations: 3, threads: 1}
   edges:
+    method: region-cuts
     options: {terminal_fraction: 0.3, margin: 0, threads: 1}
   ensemble: {size: "${size}"}
   selection: {fractions: [0, 0.25, 0.5, 0.75, 1]}

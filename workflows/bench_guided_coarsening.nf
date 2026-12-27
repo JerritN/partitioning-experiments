@@ -23,19 +23,21 @@ workflow {
     GRAPHS(graphInput.tuples(col.graph.path), params.graph_dir)
     def graphs = graphInput.attach(col.graph.file.from(GRAPHS.out.graph))
 
-    def targets = ['mt_kahypar', 'natural_edges', 'voronoi_regions']
+    def targets = ['mt_kahypar', 'natural_cuts']
     def builds = spec.parameters('build', defaults: params.sources.mt_kahypar, overrides: localBuild)
     BUILD(builds.tuples(col.build, targets))
     def tools = builds.select().expand('tool', targets)
         .attach(col.executable.from(BUILD.out.executables))
 
-    def regionInput = graphs.join(tools.fix(tool: 'voronoi_regions')).join(spec.parameters('regions'))
-    REGIONS(regionInput.tuples(col.executable, col.graph.file, col.regions.options))
+    def naturalCuts = tools.fix(tool: 'natural_cuts')
+    def regionInput = graphs.join(naturalCuts)
+        .join(spec.parameters('regions', defaults: [method: 'voronoi-regions', options: [:]]))
+    REGIONS(regionInput.tuples(col.executable, col.graph.file, col.regions.method, col.regions.options))
     def regions = regionInput.drop(col.executable).attach(col.regions.partition.from(REGIONS.out.partition))
 
-    def edgeInput = regions.join(tools.fix(tool: 'natural_edges'))
-        .join(spec.parameters('edges', defaults: [options: [:]]))
-    EDGES(edgeInput.tuples(col.executable, col.graph.file, col.regions.partition, col.edges.options))
+    def edgeInput = regions.join(naturalCuts)
+        .join(spec.parameters('edges', defaults: [method: 'region-cuts', options: [:]]))
+    EDGES(edgeInput.tuples(col.executable, col.graph.file, col.regions.partition, col.edges.method, col.edges.options))
     def edges = edgeInput.drop(col.executable).attach(col.edges.file.from(EDGES.out.edges))
 
     def partitionInput = edges.join(tools.fix(tool: 'mt_kahypar')).join(spec.parameters('partition'))

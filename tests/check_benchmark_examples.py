@@ -57,16 +57,25 @@ def check_bfs(path):
         assert len(pairs) == 12 and all(row[1:] == (2, 2, 1, 1) for row in pairs)
 
 
+def check_natural_cuts_builds(db):
+    builds = db.execute("SELECT id, commit_sha, tools, build_options FROM builds").fetchall()
+    assert builds
+    for build, commit, names, options in builds:
+        assert commit and set(json.loads(names)) == {"mt_kahypar", "natural_cuts"}
+        assert set(json.loads(options)["target"]) == {"MtKaHyPar", "NaturalCuts"}
+        regions = db.execute("SELECT method, regions, options FROM voronoi_runs WHERE build_id = ?", (build,)).fetchall()
+        assert regions and all(method == "voronoi-regions" and count == json.loads(opts)["num_regions"] == 16
+                               for method, count, opts in regions)
+        methods = db.execute("SELECT DISTINCT method FROM natural_edge_runs WHERE build_id = ?", (build,)).fetchall()
+        assert methods == [("region-cuts",)]
+    return [row[0] for row in builds]
+
+
 def check_coarsening(path):
     """Check the example for each requested revision, including build reuse across stages."""
     with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
-        builds = db.execute("SELECT id, commit_sha, tools, build_options FROM builds").fetchall()
-        assert builds
-        for build, commit, names, options in builds:
-            assert commit and set(json.loads(names)) == {"mt_kahypar", "natural_edges", "voronoi_regions"}
-            assert set(json.loads(options)["target"]) == {
-                "MtKaHyPar", "NaturalEdgesFromRegions", "VoronoiRegionsGenerator"}
+        for build in check_natural_cuts_builds(db):
             pairs = db.execute("""
                 SELECT r.seed, e.margin, count(*), count(DISTINCT p.rating_edge_metadata_policy),
                        min(p.natural_edges_cut BETWEEN 0 AND e.total_natural_edges)
@@ -90,6 +99,7 @@ def check_consensus(path):
                              ("ensemble_members", 14), ("edge_selections", 14), ("mt_kahypar_runs", 28)):
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (count,)
 
+        check_natural_cuts_builds(db)
         groups = db.execute("SELECT id, dimension_choices, size, distinct_edges FROM edge_ensembles").fetchall()
         seen = set()
         for ensemble, choices, size, distinct in groups:

@@ -45,7 +45,7 @@ workflow {
     GRAPHS(graphInput.tuples(col.graph.path), params.graph_dir)
     def graphs = graphInput.attach(col.graph.file.from(GRAPHS.out.graph))
 
-    def targets = ['mt_kahypar', 'natural_edges', 'voronoi_regions']
+    def targets = ['mt_kahypar', 'natural_cuts']
     def builds = spec.parameters('build', defaults: params.sources.mt_kahypar, overrides: localBuild)
     BUILD(builds.tuples(col.build, targets))
     def tools = builds.select().expand('tool', targets)
@@ -53,15 +53,16 @@ workflow {
 
     // Each repetition gets a disjoint range of seeds. Sizes share prefixes of that range.
     def seeds = spec.dimension('repetition').join(spec.dimension('member'))
-    def regionInput = graphs.join(tools.fix(tool: 'voronoi_regions'))
-        .join(spec.parameters('regions')).join(seeds)
+    def naturalCuts = tools.fix(tool: 'natural_cuts')
+    def regionInput = graphs.join(naturalCuts)
+        .join(spec.parameters('regions', defaults: [method: 'voronoi-regions', options: [:]])).join(seeds)
         .extend(col.regions.options.seed.from { row -> (row.repetition - 1L) * memberCount + row.member })
-    REGIONS(regionInput.tuples(col.executable, col.graph.file, col.regions.options))
+    REGIONS(regionInput.tuples(col.executable, col.graph.file, col.regions.method, col.regions.options))
     def regions = regionInput.drop(col.executable).attach(col.regions.partition.from(REGIONS.out.partition))
 
-    def edgeInput = regions.join(tools.fix(tool: 'natural_edges'))
-        .join(spec.parameters('edges', defaults: [options: [:]]))
-    EDGES(edgeInput.tuples(col.executable, col.graph.file, col.regions.partition, col.edges.options))
+    def edgeInput = regions.join(naturalCuts)
+        .join(spec.parameters('edges', defaults: [method: 'region-cuts', options: [:]]))
+    EDGES(edgeInput.tuples(col.executable, col.graph.file, col.regions.partition, col.edges.method, col.edges.options))
     def edges = edgeInput.drop(col.executable).attach(col.edges.file.from(EDGES.out.edges))
 
     // Retain the individual memberships for the association table before grouping.

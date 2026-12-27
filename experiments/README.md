@@ -28,13 +28,17 @@ A process receives one input tuple per row of its input relation. A partition-on
 
 ## Guided coarsening
 
-[Guided coarsening](guided-coarsening.yaml) generates two Voronoi partitions, detects natural edges at two margins per partition, then evaluates two policies per edge list. All eight partition runs use the same graph and build. The generator takes an explicit region count in `regions.options.regions`. The legacy filter's `U` also affected cut detection and has no direct equivalent here.
+[Guided coarsening](guided-coarsening.yaml) generates two Voronoi partitions, detects natural edges at two margins per partition, then evaluates two policies per edge list. All eight partition runs use the same graph and build. The generator takes an explicit region count in `regions.options.num_regions`. The legacy filter's `U` also affected cut detection and has no direct equivalent here.
 
-The workflow builds the three selected tools together from `params.sources.mt_kahypar`. Set `--repository` to a local checkout containing the pinned commit. The example uses the project's minimal preset with graph features enabled. To compare revisions, add a dimension and a build entry alongside the existing parameter groups. Both commits must provide the selected targets.
+Both guided coarsening and edge consensus use the same `NaturalCuts` binary for two independent processes. The `regions.method` and `edges.method` fields select subcommands and default to `voronoi-regions` and `region-cuts`. Each process supplies the input and output files and passes the allocated CPU count as `--threads`. Use snake_case keys in `options` for other CLI flags. For example, `num_regions` becomes `--num-regions`.
+
+When migrating older YAML, rename `regions.options.regions` to `regions.options.num_regions` and update any build overrides to provide `natural_cuts`. The existing `voronoi_runs.regions` column still records the requested count. Both `voronoi_runs` and `natural_edge_runs` record the selected `method`. For the earlier standalone tools and YAML, use [the pre-migration workflow](https://github.com/JerritN/partitioning-experiments/tree/d99f47d20fe5746f0b8e7ecb2f74263776cf5df7).
+
+The workflow builds `MtKaHyPar` and `NaturalCuts` together from `params.sources.mt_kahypar`. Set `--repository` to a local checkout containing the pinned commit. The example uses the project's minimal preset with graph features enabled. To compare revisions, add a dimension and a build entry alongside the existing parameter groups. Both commits must provide the selected targets.
 
 ```yaml
 dimensions:
-  revision: {current: guided-coarsening, previous: "guided-coarsening~1"}
+  revision: {current: guided-coarsening, pinned: "718df6d5f3872675e30ae5f01f3ed87a6712b8ae"}
 parameters:
   build:
     revision: "${revision}"
@@ -51,6 +55,10 @@ JOIN natural_edge_runs AS e ON e.id = p.edge_run_id
 JOIN voronoi_runs AS r ON r.id = e.region_run_id
 JOIN builds AS b ON b.id = p.build_id;
 ```
+
+### Testing the NaturalCuts interfaces
+
+Run `nextflow run tests/natural_cuts.nf --executable /path/to/NaturalCuts` from the repository root with a built executable. The test generates a small chain graph, runs the region and cut stages, and separately checks degree-two paths. The `PATHS` subworkflow accepts `(key, executable, graph, method, options)` with method `degree-two-paths`. Neither benchmark schedules path detection yet.
 
 ## Edge consensus
 
@@ -84,8 +92,8 @@ Use a column reference to describe a path before rows arrive. The shared subwork
 
 ```groovy
 def col = new relation.Column()
-def input = graphs.join(tools.fix(tool: 'voronoi_regions')).join(spec.parameters('regions'))
-REGIONS(input.tuples(col.executable, col.graph.file, col.regions.options))
+def input = graphs.join(tools.fix(tool: 'natural_cuts')).join(spec.parameters('regions'))
+REGIONS(input.tuples(col.executable, col.graph.file, col.regions.method, col.regions.options))
 def regions = input.drop(col.executable).attach(col.regions.partition.from(REGIONS.out.partition))
 ```
 

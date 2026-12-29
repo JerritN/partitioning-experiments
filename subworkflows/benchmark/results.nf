@@ -10,6 +10,8 @@ workflow RESULTS {
     main:
     def session = workflow.sessionId.toString()
     def experimentTable = new database.Table(name: 'experiments')
+        .text('execution_uid').text('name')
+        .text('source_filename').text('definition_yaml')
     experimentTable.addRow(session, [:], [execution_uid: session, name: name,
         source_filename: source.name, definition_yaml: source.getText('UTF-8')])
     def populated = tables.inject(channel.value(experimentTable)) { stream, table -> stream.mix(table.collectRows()) }

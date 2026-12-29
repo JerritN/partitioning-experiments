@@ -33,7 +33,7 @@ class RelationTable {
     }
 
     def collectRows() {
-        def table = new Table(name: name)
+        def table = new Table(name: name, inferColumns: true)
         parents.each { column, parent -> table.references(column, parent.name) }
         def records = metadata == null ? inputs.tuples([:]) : metadata
         table.collectRows(records.map { key, fields ->

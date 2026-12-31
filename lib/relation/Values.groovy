@@ -60,16 +60,23 @@ final class Values {
 
     Values drop(Column... columns) {
         Map result = data
+        checkPaths(columns)
+        columns.each { column ->
+            assertThat(contains(column), "Unknown column: ${column}")
+            result = change(result, column, 0, null, true)
+        }
+        new Values(result, true)
+    }
+
+    @groovy.transform.PackageScope
+    static void checkPaths(Column[] columns) {
         columns.eachWithIndex { column, index ->
             checkPath(column)
             columns.take(index).each { previous ->
                 assertThat(!previous.contains(column) && !column.contains(previous),
                     "Overlapping columns: ${previous} and ${column}")
             }
-            assertThat(contains(column), "Unknown column: ${column}")
-            result = change(result, column, 0, null, true)
         }
-        new Values(result, true)
     }
 
     private static void checkPath(Column column) {

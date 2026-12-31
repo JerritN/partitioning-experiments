@@ -24,7 +24,8 @@ final class Values {
         new Values(source)
     }
 
-    private static Object freeze(Object value) {
+    @groovy.transform.PackageScope
+    static Object freeze(Object value) {
         if (value instanceof Values) return value.asMap()
         if (value instanceof Map) {
             return value.collectEntries { key, child -> [(key): freeze(child)] }.asUnmodifiable()

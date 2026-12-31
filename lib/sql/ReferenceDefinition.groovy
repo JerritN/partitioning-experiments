@@ -1,6 +1,6 @@
 package sql
 
-import relation.Row
+import legacy.relation.Row
 import static util.Assertions.*
 
 class ReferenceDefinition {

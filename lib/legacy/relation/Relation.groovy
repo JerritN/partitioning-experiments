@@ -1,4 +1,4 @@
-package relation
+package legacy.relation
 
 import nextflow.Channel
 import static util.Assertions.*

@@ -1,6 +1,6 @@
 package database
 
-import relation.Relation
+import legacy.relation.Relation
 import util.SqlPlotResult
 
 /** Link keyed metadata to other tables by their dimension labels. */

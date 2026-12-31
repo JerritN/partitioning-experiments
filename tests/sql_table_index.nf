@@ -10,8 +10,8 @@ def expectInvalid(message, Closure action) {
 
 workflow {
     def db = new sql.Database()
-    def graphs = relation.Relation.dimension('graph', [a:'a.graph'])
-    def seeds = relation.Relation.dimension('seed', [first:11, second:22])
+    def graphs = legacy.relation.Relation.dimension('graph', [a:'a.graph'])
+    def seeds = legacy.relation.Relation.dimension('seed', [first:11, second:22])
     def runs = db.table('runs', graphs.join(seeds))
     def index = new sql.TableIndex(runs)
     index.validate()
@@ -37,7 +37,7 @@ workflow {
     assert independent.idFor(key) == 1L
     expectInvalid('Undefined row in runs') { independent.validate() }
 
-    def singleton = new sql.TableIndex(db.table('experiment', relation.Relation.constant()))
+    def singleton = new sql.TableIndex(db.table('experiment', legacy.relation.Relation.constant()))
     assert singleton.idFor([:]) == 1L
     expectInvalid('Undefined row in experiment') { singleton.validate() }
     assert singleton.define([:]) == 1L

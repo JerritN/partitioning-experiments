@@ -58,10 +58,10 @@ process CHECK_SQL {
 
 workflow {
     def db = new sql.Database()
-    def col = new relation.Column()
-    def seeds = relation.Relation.dimension('seed', [first:11, second:22])
+    def col = new legacy.relation.Column()
+    def seeds = legacy.relation.Relation.dimension('seed', [first:11, second:22])
     def runs = db.table('runs', seeds)
-    def group = db.table('group', relation.Relation.constant()).text('label', "O'Brien; -- λ\nline")
+    def group = db.table('group', legacy.relation.Relation.constant()).text('label', "O'Brien; -- λ\nline")
     runs.references('group_id', group)
         .integer('select', col.seed)
         .real('runtime', 0.125)
@@ -78,7 +78,7 @@ workflow {
     expectInvalid('NUL') { invalid.insert([:], 'group', [:], [label:'a\u0000b']) }
 
     def incomplete = new sql.SqlGenerator(db)
-    def row = new relation.Row([seed:'first'], [seed:11])
+    def row = new legacy.relation.Row([seed:'first'], [seed:11])
     incomplete.insert(row.key, runs.name, row.resolve(runs.referenceExpressions), row.resolve(runs.columnExpressions))
     expectInvalid('Undefined row in group') { incomplete.finish() }
 

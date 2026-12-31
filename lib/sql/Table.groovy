@@ -1,6 +1,6 @@
 package sql
 
-import relation.Relation
+import legacy.relation.Relation
 import static util.Assertions.*
 
 /** A source relation and its SQL projection. Rows stay in the relation. */

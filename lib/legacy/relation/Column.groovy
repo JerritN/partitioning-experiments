@@ -1,4 +1,4 @@
-package relation
+package legacy.relation
 
 import groovy.transform.Immutable
 import static util.Assertions.*

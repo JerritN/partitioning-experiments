@@ -1,4 +1,4 @@
-package relation
+package legacy.relation
 
 import static util.Assertions.*
 

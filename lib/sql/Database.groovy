@@ -1,6 +1,6 @@
 package sql
 
-import relation.Relation
+import legacy.relation.Relation
 import static util.Assertions.*
 
 /** A declaration only. Validation never subscribes to a relation. */

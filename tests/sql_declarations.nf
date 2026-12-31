@@ -10,10 +10,10 @@ def expectInvalid(message, Closure action) {
 
 workflow {
     def db = new sql.Database()
-    def col = new relation.Column()
-    def seeds = relation.Relation.dimension('seed', [first:11, second:22])
-    def groups = relation.Relation.dimension('size', [both:2])
-    def singleton = db.table('experiment', relation.Relation.constant())
+    def col = new legacy.relation.Column()
+    def seeds = legacy.relation.Relation.dimension('seed', [first:11, second:22])
+    def groups = legacy.relation.Relation.dimension('size', [both:2])
+    def singleton = db.table('experiment', legacy.relation.Relation.constant())
     def members = db.table('members', seeds.join(groups))
     def runs = db.table('runs', seeds)
         .references('experiment_id', singleton)
@@ -27,7 +27,7 @@ workflow {
     members.references('run_id', runs).references('group_id', ensembles).unique('run_id', 'group_id')
 
     // A reduced relation can retain a parent key in its values.
-    def winner = db.table('winner', relation.Relation.constant([selected:[seed:'second']]))
+    def winner = db.table('winner', legacy.relation.Relation.constant([selected:[seed:'second']]))
     expectInvalid('Explicit key required') { winner.references('run_id', runs) }
     winner.references('run_id', runs, col.selected)
     db.validate()
@@ -69,11 +69,11 @@ workflow {
     expectInvalid('Invalid unique') { runs.unique('seed', 'seed') }
     expectInvalid('Duplicate unique') { members.unique('group_id', 'run_id') }
 
-    def bad = new relation.Row([:], [selected:[size:'both'], seed:null])
+    def bad = new legacy.relation.Row([:], [selected:[size:'both'], seed:null])
     expectInvalid('Expected key') { bad.resolve(winner.referenceExpressions) }
     expectInvalid('Missing required') { bad.resolve(runs.columnExpressions.seed) }
-    expectInvalid('Expected INTEGER') { new relation.Row([:], [seed:1.5]).resolve(runs.columnExpressions.seed) }
-    expectInvalid('Expected INTEGER') { new relation.Row([:], [seed:9223372036854775808G]).resolve(runs.columnExpressions.seed) }
+    expectInvalid('Expected INTEGER') { new legacy.relation.Row([:], [seed:1.5]).resolve(runs.columnExpressions.seed) }
+    expectInvalid('Expected INTEGER') { new legacy.relation.Row([:], [seed:9223372036854775808G]).resolve(runs.columnExpressions.seed) }
 
     def other = new sql.Database()
     other.table('experiment', seeds).references('run_id', runs)
@@ -81,7 +81,7 @@ workflow {
     def checks = new sql.Database()
     def values = checks.table('typed', seeds)
         .real('runtime', col.runtime).boolean('flag', col.flag).json('report', col.report)
-    def row = new relation.Row([:], [runtime:Double.NaN, flag:1, report:'{}'])
+    def row = new legacy.relation.Row([:], [runtime:Double.NaN, flag:1, report:'{}'])
     expectInvalid('Expected REAL') { row.resolve(values.columnExpressions.runtime) }
     expectInvalid('Expected BOOLEAN') { row.resolve(values.columnExpressions.flag) }
     expectInvalid('Expected JSON') { row.resolve(values.columnExpressions.report) }

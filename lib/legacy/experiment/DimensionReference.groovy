@@ -1,4 +1,4 @@
-package experiment
+package legacy.experiment
 
 import groovy.transform.Immutable
 import static util.Assertions.*

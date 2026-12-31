@@ -9,8 +9,8 @@ def expectInvalid(message, Closure action) {
 }
 
 workflow {
-    def col = new relation.Column()
-    def spec = new experiment.ExperimentParameters([name: 'ensemble',
+    def col = new legacy.relation.Column()
+    def spec = new legacy.experiment.ExperimentParameters([name: 'ensemble',
         dimensions: [graph: [a:'a.graph', b:'b.graph'], seed:[3,1,2], size:[two:[n:2], three:[n:3]]],
         parameters: [graphs:[path:'${graph}'], samples:[seed:'${seed}', path:'${graph}', options:[threads:2]],
             sizes:[limits:['${size.n}']], other:[unused:'${missing}']]])
@@ -33,7 +33,7 @@ workflow {
         'Seed subsets, ordered grouping and projection passed'
     }
 
-    def tools = relation.Relation.dimension('tool', [old:'a', current:'b'])
+    def tools = legacy.relation.Relation.dimension('tool', [old:'a', current:'b'])
     def selected = tools.fix(tool:'current').rename(col.binary.from(col.tool))
     def left = input.drop(col.graphs).join(selected)
     def right = graphs.join(spec.dimension('size'))
@@ -41,16 +41,16 @@ workflow {
         assert rows.size() == 12 && rows.every { row -> row.binary == 'b' }
         'Partially overlapping dimensions and fixed inputs passed'
     }
-    def legacy = new experiment.ExperimentParameters([name:'legacy', stages:[constant:[value:42]]])
-    legacy.parameters('constant').rows.toList().view { rows ->
+    def legacySpec = new legacy.experiment.ExperimentParameters([name:'legacy', stages:[constant:[value:42]]])
+    legacySpec.parameters('constant').rows.toList().view { rows ->
         assert rows.size() == 1 && rows.first().key == [:] && rows.first().constant.value == 42
         'Legacy constant parameters passed'
     }
-    def nested = relation.Relation.constant([a:[b:[v:1, keep:2]], c:[v:3]])
+    def nested = legacy.relation.Relation.constant([a:[b:[v:1, keep:2]], c:[v:3]])
     def moved = nested.project(col.c.v.from(col.a.b.v), col.a.b.v.from(col.c.v), col.a.b.keep)
     moved.extend(col.c.sum.from { row -> row.c.v + row.a.b.v })
         .drop(col.a.b.keep)
-        .join(relation.Relation.constant([c:[other:5]]))
+        .join(legacy.relation.Relation.constant([c:[other:5]]))
         .tuples(col.c, [list:[col.a.b.v, 'literal', false]]).view { key, c, data ->
             assert key == [:] && c == [v:1, sum:4, other:5] && data.list == [3,'literal',false]
             'Nested projection, extension, drop and namespace merge passed'
@@ -68,7 +68,7 @@ workflow {
         assert rows.collect { row -> row.custom.path }.sort() == [2,3]
         'Workflow dimension references passed'
     }
-    def original = new relation.Row([:], [x:[v:null]])
+    def original = new legacy.relation.Row([:], [x:[v:null]])
     assert original[col.x.v] == null && col.x.v == col['x']['v']
     expectInvalid('Duplicate column') { original.merge(original) }
     expectInvalid('Unknown column') { original[col.x.missing] }
@@ -76,6 +76,6 @@ workflow {
     expectInvalid('Overlapping') { nested.project(col.c.v, col.c.v) }
     expectInvalid('Duplicate column') { col.x.v.put(original.values, 5) }
     expectInvalid('Unknown dimension') { spec.parameters('other') }
-    expectInvalid('Duplicate choices') { new experiment.ExperimentParameters([name:'bad', dimensions:[x:[1,1]]]) }
-    expectInvalid('legacy') { new experiment.ExperimentParameters([name:'bad', stages:[:], parameters:[:]]) }
+    expectInvalid('Duplicate choices') { new legacy.experiment.ExperimentParameters([name:'bad', dimensions:[x:[1,1]]]) }
+    expectInvalid('legacy') { new legacy.experiment.ExperimentParameters([name:'bad', stages:[:], parameters:[:]]) }
 }

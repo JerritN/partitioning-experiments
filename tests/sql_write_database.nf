@@ -1,9 +1,9 @@
 include { WRITE_DATABASE; WRITE_DATABASE as WRITE_EMPTY } from '../subworkflows/sql/write_database.nf'
 
 workflow {
-    def col = new relation.Column()
-    def runs = relation.Relation.dimension('seed', [first:11, second:22])
-    def groups = relation.Relation.dimension('size', [one:1, both:2])
+    def col = new legacy.relation.Column()
+    def runs = legacy.relation.Relation.dimension('seed', [first:11, second:22])
+    def groups = legacy.relation.Relation.dimension('size', [one:1, both:2])
     def members = runs.join(groups).where { row -> row.size == 2 || row.seed == 11 }
 
     def db = new sql.Database()
@@ -12,7 +12,7 @@ workflow {
     def ensembles = db.table('ensembles', groups).integer('n', col.size)
     mapping.references('run_id', samples).references('ensemble_id', ensembles)
         .unique('run_id', 'ensemble_id')
-    db.table('experiment', relation.Relation.constant()).text('label', "O'Brien\r\nλ")
+    db.table('experiment', legacy.relation.Relation.constant()).text('label', "O'Brien\r\nλ")
 
     def empty = new sql.Database()
     empty.table('runs', runs.where { false }).integer('seed', col.seed)

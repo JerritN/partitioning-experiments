@@ -28,8 +28,8 @@ params {
 workflow {
     main:
     def experimentFile = experiment.ExperimentFile.resolve(params.experiment, launchDir, projectDir.resolve('../experiments').normalize())
-    def spec = experiment.ExperimentParameters.read(experimentFile)
-    def col = new relation.Column()
+    def spec = legacy.experiment.ExperimentParameters.read(experimentFile)
+    def col = new legacy.relation.Column()
     def localBuild = [repository: params.repository, threads: params.build_threads]
 
     def memberValues = spec.dimensions.member?.values()

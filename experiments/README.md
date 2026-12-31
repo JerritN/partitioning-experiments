@@ -91,7 +91,7 @@ Each main workflow owns its joins and projections. A row has a key of dimension 
 Use a column reference to describe a path before rows arrive. The shared subworkflows in `subworkflows/benchmark` take keyed Nextflow channels. They prepare tool calls and return keyed artifacts and metadata. The caller chooses where to put the artifacts.
 
 ```groovy
-def col = new relation.Column()
+def col = new legacy.relation.Column()
 def input = graphs.join(tools.fix(tool: 'natural_cuts')).join(spec.parameters('regions'))
 REGIONS(input.tuples(col.executable, col.graph.file, col.regions.method, col.regions.options))
 def regions = input.drop(col.executable).attach(col.regions.partition.from(REGIONS.out.partition))

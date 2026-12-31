@@ -1,7 +1,8 @@
-package experiment
+package legacy.experiment
 
+import experiment.ExperimentFile
 import java.nio.file.Path
-import relation.Relation
+import legacy.relation.Relation
 import static util.Assertions.*
 
 class ExperimentParameters {

@@ -24,6 +24,17 @@ final class Schema {
         result.asUnmodifiable()
     }
 
+    void requireDimensions(Set<String> actual) {
+        if (dimensions != actual) {
+            throw new IllegalArgumentException("Expected identical dimensions, got ${dimensions} and ${actual}")
+        }
+    }
+
+    void requireSameSchema(Schema other) {
+        requireDimensions(other.dimensions)
+        assertThat(columns == other.columns, "Expected identical columns, got ${columns} and ${other.columns}")
+    }
+
     Schema merge(Schema other) {
         def overlap = columns.intersect(other.columns)
         assertThat(overlap.isEmpty(), "Overlapping columns: ${overlap}")

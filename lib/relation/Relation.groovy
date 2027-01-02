@@ -39,8 +39,7 @@ final class Relation {
                 "Expected a tuple of length ${schema.columns.size() + 1} with key and columns ${schema.columns}")
             def key = item[0]
             assertThat(key instanceof DimensionKey, 'Expected a DimensionKey as the first tuple item')
-            assertThat(key.dimensions == schema.dimensions,
-                "Expected dimensions ${schema.dimensions}, got ${key.dimensions}")
+            schema.requireDimensions(key.dimensions)
             def fields = [:]
             schema.columns.eachWithIndex { name, i -> fields[name] = item[i + 1] }
             new Row(key, fields)
@@ -57,7 +56,8 @@ final class Relation {
     }
 
     private def keyed(Set shared) {
-        rows.map { row -> [shared == dimensions ? row.key : row.key.select(shared), row] }
+        def complete = shared == dimensions
+        rows.map { row -> [complete ? row.key : row.key.select(shared), row] }
     }
 
     /** Natural inner join, including many-to-many matches and Cartesian products. */
@@ -70,7 +70,7 @@ final class Relation {
 
     /** Both sources must contain exactly one row for every key in either source. */
     Relation joinExact(Relation other) {
-        requireSameDimensions(other)
+        schema.requireDimensions(other.dimensions)
         def result = schema.merge(other.schema)
         def pairs = keyed(dimensions).join(other.keyed(dimensions),
             failOnDuplicate: true, failOnMismatch: true)
@@ -79,24 +79,18 @@ final class Relation {
 
     /** Interleave all rows without deduplication. */
     Relation mix(Relation... others) {
-        others.each { other ->
-            requireSameDimensions(other)
-            assertThat(columns == other.columns, "Expected identical columns, got ${columns} and ${other.columns}")
-        }
+        others.each { other -> schema.requireSameSchema(other.schema) }
         if (!others) return this
         new Relation(schema, rows.mix(*others.collect { it.rows }))
-    }
-
-    private void requireSameDimensions(Relation other) {
-        assertThat(dimensions == other.dimensions,
-            "Expected identical dimensions, got ${dimensions} and ${other.dimensions}")
     }
 
     def toChannel(Closure projection) {
         rows.map { row ->
             def value = projection.call(row)
             // Nextflow's map would silently discard a null emission.
-            assertThat(value != null, "Null extraction for key ${row.key}")
+            if (value == null) {
+                throw new IllegalArgumentException("Null extraction for key ${row.key}")
+            }
             value
         }
     }

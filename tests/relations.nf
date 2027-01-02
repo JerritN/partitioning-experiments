@@ -35,13 +35,16 @@ workflow INVALID_INPUT {
     scenario
 
     main:
-    def key = new relation.DimensionKey([other:1])
     if (scenario == 'null-output') {
         relation.Relation.unit().toChannel { row -> null }.view()
     } else if (scenario == 'scalar') {
         relation.Relation.unit().toKeyedTuples { row -> 42 }.view()
     } else {
-        def cases = [arity: [key, 1, 2], map: [[seed:1], 42], dimensions: [key, 42]]
+        def cases = [
+            arity: [new relation.DimensionKey([seed:1]), 1, 2],
+            map: [[seed:1], 42],
+            dimensions: [new relation.DimensionKey([other:1]), 42]
+        ]
         assert cases.containsKey(scenario)
         def input = channel.value(cases[scenario])
         relation.Relation.fromKeyedTuples(['seed'], input, 'x').toChannel { row -> row }.view()
@@ -49,6 +52,14 @@ workflow INVALID_INPUT {
 }
 
 workflow CHECK_RELATIONS {
+    def label = new groovy.util.Expando(toString: { -> throw new AssertionError('Unexpected label formatting') })
+    def opaque = new relation.DimensionKey([id:label])
+    relation.Relation.fromKeyedTuples(['id'], channel.of(tuple(opaque, 42)), 'n')
+        .toChannel { r -> r['n'] }.toList().view { items ->
+            assert items == [42]
+            'Successful extraction skipped key formatting'
+        }
+
     def key = new relation.DimensionKey([graph:'a'])
     def dims = ['graph']
     def names = 'tool,exe'.split(',')

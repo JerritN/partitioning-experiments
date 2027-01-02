@@ -51,6 +51,68 @@ final class Relation {
         fromKeyedTuples(dimensions, channel, columns)
     }
 
+    // Capture the complete source-to-destination mapping before rows arrive.
+    private static Map projection(Collection names, Map renames = [:]) {
+        names.collectEntries { name -> [(name): renames.getOrDefault(name, name)] }
+    }
+
+    Relation select(String... names) {
+        def requested = names.toList()
+        schema.requireColumnsPresent(requested)
+        def result = schema.withColumns(requested)
+        def mapping = projection(result.columns)
+        new Relation(result, rows.map { row -> row.projectColumns(mapping) })
+    }
+
+    Relation remove(String... names) {
+        def removed = names.toList()
+        schema.requireColumnsPresent(removed)
+        select(*(columns - removed).toList())
+    }
+
+    Relation rename(Map renames) {
+        schema.requireColumnsPresent(renames.keySet())
+        def mapping = projection(columns, renames)
+        def result = schema.withColumns(mapping.values())
+        new Relation(result, rows.map { row -> row.projectColumns(mapping) })
+    }
+
+    Relation removeDimensions(String... names) {
+        def removed = names.toList()
+        schema.requireDimensionsPresent(removed)
+        def result = schema.withDimensions(dimensions - removed)
+        def mapping = projection(result.dimensions)
+        new Relation(result, rows.map { row -> row.projectDimensions(mapping) })
+    }
+
+    Relation renameDimensions(Map renames) {
+        schema.requireDimensionsPresent(renames.keySet())
+        def mapping = projection(dimensions, renames)
+        def result = schema.withDimensions(mapping.values())
+        new Relation(result, rows.map { row -> row.projectDimensions(mapping) })
+    }
+
+    private static Object evaluate(Object value, Row row) {
+        value instanceof Closure ? value.call(row) : value
+    }
+
+    Relation extend(String name, Object value) {
+        def result = schema.withColumns(columns.toList() + [name])
+        new Relation(result, rows.map { row -> row.withColumn(name, evaluate(value, row)) })
+    }
+
+    Relation replace(String name, Object value) {
+        schema.requireColumnsPresent([name])
+        new Relation(schema, rows.map { row -> row.withColumn(name, evaluate(value, row)) })
+    }
+
+    Relation extendDimension(String name, Object label) {
+        def result = schema.withDimensions(dimensions.toList() + [name])
+        new Relation(result, rows.map { row ->
+            row.withKey(row.key.extend([(name): evaluate(label, row)]))
+        })
+    }
+
     Relation where(Closure predicate) {
         new Relation(schema, rows.filter(predicate))
     }

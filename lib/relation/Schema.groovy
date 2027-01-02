@@ -24,6 +24,21 @@ final class Schema {
         result.asUnmodifiable()
     }
 
+    Schema withColumns(Collection names) { new Schema(dimensions, names) }
+    Schema withDimensions(Collection names) { new Schema(names, columns) }
+
+    void requireColumnsPresent(Collection names) {
+        if (!columns.containsAll(names)) {
+            throw new IllegalArgumentException("Unknown columns: ${names - columns}")
+        }
+    }
+
+    void requireDimensionsPresent(Collection names) {
+        if (!dimensions.containsAll(names)) {
+            throw new IllegalArgumentException("Unknown dimensions: ${names - dimensions}")
+        }
+    }
+
     void requireDimensions(Set<String> actual) {
         if (dimensions != actual) {
             throw new IllegalArgumentException("Expected identical dimensions, got ${dimensions} and ${actual}")

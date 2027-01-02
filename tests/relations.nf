@@ -27,6 +27,7 @@ workflow {
         INVALID_INPUT(params.invalid_case)
     } else {
         CHECK_RELATIONS()
+        CHECK_TRANSFORMS()
     }
 }
 
@@ -137,4 +138,70 @@ workflow CHECK_RELATIONS {
     expectInvalid('identical columns') { values.mix(others) }
     expectInvalid('Overlapping columns') { empty.join(empty) }
     expectInvalid('Overlapping columns') { empty.joinExact(empty) }
+}
+
+workflow CHECK_TRANSFORMS {
+    def keys = channel.of(
+        tuple(new relation.DimensionKey([graph:'a', member:1]), 10),
+        tuple(new relation.DimensionKey([graph:'a', member:2]), 20))
+    def runs = relation.Relation.fromKeyedTuples(['graph','member'], keys, 'score')
+    def groupedInputs = runs.extend('member') { r -> r.key['member'] }
+        .removeDimensions('member')
+    assert groupedInputs.dimensions == ['graph'].toSet()
+    groupedInputs.select().toKeyedTuples { r -> [] }.toList().view { items ->
+        assert items == [[new relation.DimensionKey([graph:'a'])]] * 2
+        'Zero-column projection preserved repeated keys'
+    }
+    def swaps = [member:'score', score:'member']
+    def dims = [member:'graph', graph:'member']
+    def swapped = groupedInputs.extendDimension('member') { r -> r['member'] }
+        .renameDimensions(dims).rename(swaps)
+    swaps.clear()
+    dims.clear()
+    swapped.toChannel { r -> [r.key['graph'], r.key['member'], r['member'], r['score']] }
+        .toList().view { items ->
+            assert items.sort { it[0] } == [[1,'a',10,1], [2,'a',20,2]]
+            'Simultaneous swaps and independent mappings passed'
+        }
+    def changed = runs.replace('score') { r -> r['score'] + r.key['member'] }
+        .rename([score:'result']).extend('unused', null).remove('unused')
+    assert changed.columns == ['result'].toSet()
+    runs.joinExact(changed).toChannel { r -> [r['score'], r['result']] }.toList().view { items ->
+        assert items.sort { it[0] } == [[10,11], [20,22]]
+        'Replacement preserved the original rows'
+    }
+
+    def callback = { x -> x + 1 }
+    def payload = [nested:callback]
+    def data = relation.Relation.unit().extendDimension('id', null)
+        .extend('options', payload).extend('fn') { r -> callback }
+        .extend('optional', 1).replace('optional', null)
+    def names = 'options,fn,optional'.split(',')
+    def selected = data.select(names)
+    names[0] = 'other'
+    selected.toChannel { r ->
+        assert r.key['id'] == null && r['optional'] == null
+        assert r['options'].is(payload) && r['options'].nested.is(callback)
+        assert r['fn'].is(callback)
+        r['fn'].call(1)
+    }.toList().view { items ->
+        assert items == [2]
+        'Opaque payloads, closures and nulls passed'
+    }
+
+    def empty = relation.Relation.empty(['x','y'], ['a','b'])
+    def zero = empty.remove('a','b').removeDimensions('x','y')
+    assert zero.columns.isEmpty() && zero.dimensions.isEmpty()
+    expectInvalid('Duplicate column') { empty.rename([a:'b']) }
+    expectInvalid('Duplicate dimension') { empty.renameDimensions([x:'z', y:'z']) }
+    expectInvalid('Duplicate column') { empty.select('a','a') }
+    expectInvalid('Duplicate column') { empty.extend('a', 1) }
+    expectInvalid('Duplicate dimension') { empty.extendDimension('x', 1) }
+    expectInvalid('Unknown columns') { empty.replace('c', 1) }
+    expectInvalid('Unknown columns') { empty.select('c') }
+    expectInvalid('Unknown columns') { empty.remove('c') }
+    expectInvalid('Unknown columns') { empty.rename([c:'d']) }
+    expectInvalid('Unknown dimensions') { empty.removeDimensions('z') }
+    expectInvalid('Unknown dimensions') { empty.renameDimensions([z:'w']) }
+    expectInvalid('Invalid column') { empty.rename([a:'a.b']) }
 }

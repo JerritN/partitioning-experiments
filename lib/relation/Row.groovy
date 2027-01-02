@@ -20,6 +20,32 @@ final class Row {
         fields.get(column)
     }
 
+    @PackageScope
+    Row withColumn(String name, Object value) {
+        new Row(key, fields + [(name): value])
+    }
+
+    @PackageScope
+    Row withKey(DimensionKey newKey) {
+        new Row(newKey, fields)
+    }
+
+    @PackageScope
+    Row projectColumns(Map mapping) {
+        new Row(key, project(fields, mapping))
+    }
+
+    @PackageScope
+    Row projectDimensions(Map mapping) {
+        withKey(new DimensionKey(project(key.asMap(), mapping)))
+    }
+
+    private static Map project(Map source, Map mapping) {
+        def result = [:]
+        mapping.each { from, to -> result[to] = source[from] }
+        result
+    }
+
     /** Schema.merge has already established that the columns are disjoint. */
     @PackageScope
     Row merge(Row other) {

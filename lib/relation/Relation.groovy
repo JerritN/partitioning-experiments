@@ -3,98 +3,57 @@ package relation
 import nextflow.Channel
 import static util.Assertions.*
 
-/** A channel of rows sharing a declared set of dimensions. Keys may repeat. */
+/** A channel of rows with a fixed schema. Keys and complete rows may repeat. */
 final class Relation {
-    final Set<String> dimensions
-    final def rows
+    private final Schema schema
+    private final def rows
 
-    private Relation(Set dimensions, rows) {
-        this.dimensions = dimensions
+    private Relation(Schema schema, rows) {
+        this.schema = schema
         this.rows = rows
     }
 
-    private static Set checkedDimensions(Collection names) {
-        assertThat(names != null, 'Expected dimension names')
-        def result = new LinkedHashSet()
-        names.each { name ->
-            assertIdentifier(name, "Invalid dimension: ${name}")
-            assertThat(result.add(name), "Duplicate dimension: ${name}")
-        }
-        result.asUnmodifiable()
+    Set<String> getDimensions() { schema.dimensions }
+    Set<String> getColumns() { schema.columns }
+
+    /** One row with an empty key and no columns. */
+    static Relation unit() {
+        new Relation(new Schema([], []), Channel.of(new Row(new DimensionKey(), [:])))
     }
 
-    private static DimensionKey checkedKey(Set dimensions, Object key) {
-        def actual = DimensionKey.from(key)
-        assertThat(actual.dimensions == dimensions, "Expected dimensions ${dimensions}, got ${actual}")
-        actual
+    static Relation empty(Collection dimensions, Collection columns) {
+        new Relation(new Schema(dimensions, columns), Channel.empty())
     }
 
-    private static Row checkedRow(Set dimensions, Object row) {
-        assertThat(row instanceof Row, 'Expected a Row')
-        checkedKey(dimensions, row.key)
-        row
+    /** Keep each emission intact, including lists and maps. */
+    static Relation fromChannel(channel, String column) {
+        def schema = new Schema([], [column])
+        def key = new DimensionKey()
+        new Relation(schema, channel.map { item -> new Row(key, [(column): item]) })
     }
 
-    static Relation empty(Collection dimensions = []) {
-        new Relation(checkedDimensions(dimensions), Channel.empty())
-    }
-
-    /** One dimensionless row, including when its value map is empty. */
-    static Relation constant(Object values = [:]) {
-        new Relation(checkedDimensions([]), Channel.of(new Row([:], values)))
-    }
-
-    /** Validate inside the operator, before Nextflow can discard a null result. */
-    static Relation fromChannel(Collection dimensions, channel, Closure transform = { it }) {
-        def names = checkedDimensions(dimensions)
-        new Relation(names, channel.map { item -> checkedRow(names, transform.call(item)) })
-    }
-
-    static Relation fromValues(channel, Closure transform = { it }) {
-        fromChannel([], channel) { item -> new Row([:], transform.call(item)) }
-    }
-
-    /** Interpret each process tuple as (key, value, ...) using the supplied destinations. */
-    static Relation fromTuples(Collection dimensions, channel, Column... destinations) {
-        Values.checkPaths(destinations)
-        def paths = destinations.toList()
-        fromChannel(dimensions, channel) { item ->
-            assertThat(item instanceof List && item.size() == paths.size() + 1,
-                "Expected a key and ${paths.size()} tuple values")
-            def values = new Values()
-            paths.eachWithIndex { column, i -> values = values.insert(column, item[i + 1]) }
-            new Row(item[0], values)
-        }
-    }
-
-    Relation mapRows(Closure transform) { mapRows(dimensions, transform) }
-
-    Relation mapRows(Collection names, Closure transform) {
-        fromChannel(names, rows, transform)
-    }
-
-    Relation flatMapRows(Closure transform) { flatMapRows(dimensions, transform) }
-
-    Relation flatMapRows(Collection names, Closure transform) {
-        def output = checkedDimensions(names)
-        new Relation(output, rows.flatMap { row ->
-            def results = transform.call(row)
-            assertThat(results instanceof Collection, 'Expected a collection of rows')
-            results.collect { checkedRow(output, it) }
+    static Relation fromKeyedTuples(Collection dimensions, channel, String... columns) {
+        def schema = new Schema(dimensions, columns.toList())
+        new Relation(schema, channel.map { item ->
+            assertThat(item instanceof List && item.size() == schema.columns.size() + 1,
+                "Expected a tuple of length ${schema.columns.size() + 1} with key and columns ${schema.columns}")
+            def key = item[0]
+            assertThat(key instanceof DimensionKey, 'Expected a DimensionKey as the first tuple item')
+            assertThat(key.dimensions == schema.dimensions,
+                "Expected dimensions ${schema.dimensions}, got ${key.dimensions}")
+            def fields = [:]
+            schema.columns.eachWithIndex { name, i -> fields[name] = item[i + 1] }
+            new Row(key, fields)
         })
+    }
+
+    /** Reuse only the dimension names. The output stream determines all rows. */
+    Relation resultsFrom(channel, String... columns) {
+        fromKeyedTuples(dimensions, channel, columns)
     }
 
     Relation where(Closure predicate) {
-        new Relation(dimensions, rows.filter(predicate))
-    }
-
-    /** Aggregate original rows by a derived key. Member order is unspecified. */
-    Relation groupBy(Collection names, Closure grouping, Closure aggregate) {
-        def output = checkedDimensions(names)
-        def groups = rows.map { row -> [checkedKey(output, grouping.call(row)), row] }.groupTuple()
-        new Relation(output, groups.map { key, members ->
-            new Row(key, aggregate.call(key, members))
-        })
+        new Relation(schema, rows.filter(predicate))
     }
 
     private def keyed(Set shared) {
@@ -102,29 +61,30 @@ final class Relation {
     }
 
     /** Natural inner join, including many-to-many matches and Cartesian products. */
-    Relation join(Relation other, Closure combine = null) {
+    Relation join(Relation other) {
+        def result = schema.merge(other.schema)
         def shared = dimensions.intersect(other.dimensions)
         def pairs = keyed(shared).combine(other.keyed(shared), by: 0)
-        def merged = pairs.map { key, left, right ->
-            if (combine == null) return left.merge(right)
-            new Row(left.key.merge(right.key), combine.call(left, right))
-        }
-        new Relation((dimensions + other.dimensions).asUnmodifiable(), merged)
+        new Relation(result, pairs.map { key, left, right -> left.merge(right) })
     }
 
     /** Both sources must contain exactly one row for every key in either source. */
     Relation joinExact(Relation other) {
         requireSameDimensions(other)
+        def result = schema.merge(other.schema)
         def pairs = keyed(dimensions).join(other.keyed(dimensions),
             failOnDuplicate: true, failOnMismatch: true)
-        new Relation(dimensions, pairs.map { key, left, right -> left.merge(right) })
+        new Relation(result, pairs.map { key, left, right -> left.merge(right) })
     }
 
     /** Interleave all rows without deduplication. */
     Relation mix(Relation... others) {
-        others.each { requireSameDimensions(it) }
+        others.each { other ->
+            requireSameDimensions(other)
+            assertThat(columns == other.columns, "Expected identical columns, got ${columns} and ${other.columns}")
+        }
         if (!others) return this
-        new Relation(dimensions, rows.mix(*others.collect { it.rows }))
+        new Relation(schema, rows.mix(*others.collect { it.rows }))
     }
 
     private void requireSameDimensions(Relation other) {
@@ -132,15 +92,20 @@ final class Relation {
             "Expected identical dimensions, got ${dimensions} and ${other.dimensions}")
     }
 
-    def extract(Object expression) {
+    def toChannel(Closure projection) {
         rows.map { row ->
-            def value = row.resolve(expression)
+            def value = projection.call(row)
+            // Nextflow's map would silently discard a null emission.
             assertThat(value != null, "Null extraction for key ${row.key}")
             value
         }
     }
 
-    def tuples(Object... expressions) {
-        rows.map { row -> [row.key] + expressions.collect { row.resolve(it) } }
+    def toKeyedTuples(Closure projection) {
+        toChannel { row ->
+            def fields = projection.call(row)
+            assertThat(fields instanceof List, 'Expected a list of tuple values')
+            [row.key] + fields
+        }
     }
 }

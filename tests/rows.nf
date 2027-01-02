@@ -50,17 +50,29 @@ workflow {
     expectInvalid('Duplicate dimension') { key.extend([member:1]) }
     expectInvalid('Conflicting dimension') { key.merge([member:2]) }
 
-    def col = new relation.Column()
-    def left = new relation.Row(key, [options:[seed:11], missing:null])
-    def right = new relation.Row([graph:'a', size:2], new relation.Values([options:[threads:4]]))
-    def row = left.merge(right)
-    assert row.key == key.extend([size:2])
-    assert row.values[col.options] == [seed:11, threads:4]
-    assert !left.values.contains(col.options.threads)
-    assert row.resolve(col.missing) == null
-    assert row.resolve([fields:[col.options.seed, { r -> r.key['size'] }, false]]) == [fields:[11,2,false]]
-    assert row.resolve({ r -> [col.options.seed] }) == [col.options.seed]
-    expectInvalid('Duplicate column') { left.merge(left) }
-    expectInvalid('Unknown column') { row.resolve(col.unknown) }
-    println 'Dimension keys and rows passed'
+    def options = [seed:11]
+    def left = relation.Relation.fromKeyedTuples(['graph','member'],
+        channel.of(tuple(key, options, null)), 'options', 'missing')
+    def right = relation.Relation.fromKeyedTuples(['graph','size'],
+        channel.of(tuple(new relation.DimensionKey([graph:'a', size:2]), 4)), 'threads')
+
+    left.join(right).toChannel { row -> row }.toList().view { rows ->
+        assert rows.size() == 1
+        def row = rows.first()
+        assert row.key == key.extend([size:2])
+        assert row['options'].is(options) && row['options'].seed == 11
+        assert row['threads'] == 4 && row['missing'] == null
+        expectInvalid('Unknown column') { row['unknown'] }
+        'Dimension keys and rows passed'
+    }
+    left.toChannel { row -> row }.view { row ->
+        assert row.key == key && row['options'].is(options)
+        expectInvalid('Unknown column') { row['threads'] }
+        'Left row preserved'
+    }
+    right.toChannel { row -> row }.view { row ->
+        assert row.key.dimensions == ['graph','size'].toSet()
+        expectInvalid('Unknown column') { row['options'] }
+        'Right row preserved'
+    }
 }

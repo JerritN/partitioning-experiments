@@ -7,14 +7,14 @@ This is the working plan and handoff for migrating the Nextflow benchmarks. It i
 | Item | State |
 | --- | --- |
 | Branch | `refactor/experiment-infrastructure` |
-| Reviewed code | `63992ea`, eight commits ahead of `main` at `4c677aa` |
-| Next implementation | **R1 — preserve dimension labels exactly** |
-| Verification | Baseline only. See [checks](#checks). No migration task below has been implemented yet. |
+| Original baseline | `63992ea`, eight commits ahead of `main` at `4c677aa` |
+| Next implementation | **R2 — switch rows, schema and channel boundaries together** |
+| Verification | R1 complete. See the [verification log](#verification-log). |
 | Open design work | Sampling validation, workflow decomposition, and the control used for scientific comparisons. None blocks R1 through S3. |
 
 A short instruction is sufficient for a new agent.
 
-> Read AGENTS.md and the migration guide. Implement R1 only, run its checks, update the handoff and commit the change. Report the commit, test results and any unresolved issues.
+> Read AGENTS.md and the migration guide. Implement R2 only, run its checks, update the handoff and commit the change. Report the commit, test results and any unresolved issues.
 
 ### How to maintain this guide
 
@@ -244,3 +244,4 @@ nextflow run workflows/bench_edge_consensus.nf -preview --experiment edge-consen
 ## Verification log
 
 - **Baseline at `63992ea`** — Nextflow 26.10.4 with Java 21 passed all 13 self-contained Nextflow tests above, including `tests/values.nf`, plus a cached key round trip. All three Python BFS tests and five previews passed. No native build, benchmark execution or external example database check was performed for this baseline.
+- **R1** — Removed label normalization and `relation.Choices`. All six relation suite invocations passed on Nextflow 26.10.4 with Java 21. The resumed `PASS_KEY` task was cached and preserved the null label and decimal scale. No R1 checks skipped or outstanding.

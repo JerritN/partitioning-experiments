@@ -2,7 +2,10 @@ package relation
 
 import static util.Assertions.*
 
-/** Immutable dimension labels. Processes pass this identity through unchanged. */
+/**
+ * Preserve each label as supplied. Callers must keep label equality and hashes
+ * stable for the lifetime of the key. Processes pass the key through unchanged.
+ */
 final class DimensionKey implements Serializable {
     private final Map labels
 
@@ -12,7 +15,7 @@ final class DimensionKey implements Serializable {
         def copy = new LinkedHashMap()
         source.each { name, label ->
             assertIdentifier(name, "Invalid dimension: ${name}")
-            copy[name] = Choices.normalizeLabel(label)
+            copy[name] = label
         }
         labels = copy.asUnmodifiable()
     }
@@ -54,13 +57,14 @@ final class DimensionKey implements Serializable {
     DimensionKey merge(Object other) {
         def key = from(other)
         key.asMap().each { name, label ->
-            assertThat(!contains(name) || labels[name].equals(label), "Conflicting dimension: ${name}")
+            assertThat(!contains(name) || Objects.equals(labels[name], label), "Conflicting dimension: ${name}")
         }
         new DimensionKey(labels + key.asMap())
     }
 
     boolean equals(Object other) {
-        other instanceof DimensionKey && labels.equals(other.asMap())
+        // Groovy map equality can coerce numeric labels with different hashes.
+        other instanceof DimensionKey && Objects.equals(labels, other.asMap())
     }
 
     int hashCode() { labels.hashCode() }

@@ -13,17 +13,18 @@ process PASS_KEY {
 }
 
 workflow {
-    def key = new relation.DimensionKey([member:1, fraction:0.25, graph:'a', enabled:false])
+    def key = new relation.DimensionKey([member:1, fraction:0.250, graph:'a', enabled:false, optional:null])
     PASS_KEY(channel.of(tuple(key, 17)))
     PASS_KEY.out.toList().view { outputs ->
         assert outputs.size() == 1
         def (actual, output) = outputs.first()
-        def expected = new relation.DimensionKey([graph:'a', enabled:false, fraction:0.250, member:1.0])
+        def expected = new relation.DimensionKey([optional:null, graph:'a', enabled:false, fraction:0.250, member:1])
         assert actual instanceof relation.DimensionKey
         assert actual == expected
-        assert actual.asMap() == expected.asMap()
+        assert actual['fraction'].scale() == 3
+        assert actual.contains('optional') && actual['optional'] == null
         assert [(expected):17][actual] == output.text.trim().toInteger()
-        assert actual.select(['member']) == new relation.DimensionKey([member:1L])
+        assert actual.select(['member']) == new relation.DimensionKey([member:1])
         'Process key passed'
     }
 }

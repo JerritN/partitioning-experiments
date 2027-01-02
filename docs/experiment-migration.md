@@ -67,8 +67,10 @@ Use the existing `relation` package. A relation is an unordered collection of ro
 
 **Scope.** `lib/relation/{Row,Schema,Relation}.groovy`, remove the nonlegacy `Column` and `Values`, and port `tests/{rows,relations,values}.nf`. The existing relation calls `Row.resolve` and constructs `Values` directly. Migrate those callers in this commit so the package still compiles.
 
-- Keep construction internal. Expose `row.key` and strict `row['column']`. A column can contain any object, including null. Use native access for nested payloads, e.g. `row['options'].seed`. Copy and protect owned outer structures. Users retain responsibility for supplied objects. Keep row merge for compatible keys and disjoint columns.
-- Keep a small internal schema helper. Expose read-only `dimensions` and `columns` on Relation. Reject duplicate or invalid names when building a schema. Validate external rows at import. Internal operations should preserve shape by construction. Keep the underlying channel private.
+- Keep `Row` construction internal. Expose `row.key` and strict `row['column']`. A column can contain any object, including null. Use native access for nested payloads, e.g. `row['options'].seed`. Keep the channel private and expose read-only `dimensions` and `columns` on Relation.
+- **Ownership.** At public boundaries, defensively copy caller-owned collections used as internal structure, including the ordered column names used for deferred tuple import. An internal caller may transfer a fresh, exclusively owned field map to `Row` without a second copy, or reuse an immutable map. Never mutate a transferred map or expose a mutable view. A map stored as a column value remains the user's payload and retains its identity.
+- **Schema.** Use a small set of structural operations. Validate names and duplicates at construction and tuple shape at import. Share `Schema.merge` across joins to check disjoint columns once and combine the schemas. Keep operation-specific preconditions such as identical dimensions for `joinExact` explicit. Add `withColumns` and `withDimensions` when needed in R3. Avoid duplicating the full Relation API in Schema.
+- **Row merge.** Internal `Row.merge` relies on the schema's column check. Merge keys through `DimensionKey.merge` and combine fields without scanning for collisions again or mutating either input.
 - Replace `constant`, `fromValues`, `fromTuples`, expression extraction and arbitrary row constructors with the API below. Remove public `mapRows`, `flatMapRows`, generic `groupBy` and custom join combiners. Port the existing `where`, natural and exact joins and `mix` to flat rows now. Use the R5 join contracts here. Move the old grouping scenarios to the new group API in R5.
 - Move applicable leaf traversal tests to `tests/collection_utils.nf` and retire `tests/values.nf`. Keep `util.CollectionUtils.eachLeaf/mapLeaves` for P1. Replace tests for obsolete APIs with checks of the equivalent supported behavior.
 
@@ -82,7 +84,7 @@ Use the existing `relation` package. A relation is an unordered collection of ro
 | `toKeyedTuples { row -> [a, b] }` | Prepend the original key to the returned list. Preserve nested lists and null fields. |
 | `input.resultsFrom(channel, String... columns)` | Delegate to `fromKeyedTuples` using only the input dimensions. Never subscribe to input rows or join input columns implicitly. |
 
-**Checks.** Run the relation suite. Cover empty channels, value channels, duplicate keys, zero columns, a key-only round trip, missing versus null, wrong tuple arity, raw map keys, wrong dimensions and attempts to mutate owned structures. Test that one build key can produce two tool rows from a single output channel.
+**Checks.** Run the relation suite. Cover empty channels, value channels, duplicate keys, zero columns, a key-only round trip, missing versus null, wrong tuple arity, raw map keys, wrong dimensions and attempts to mutate owned structures. Test that one build key can produce two tool rows from a single output channel. Reject overlapping join columns even for empty inputs. Verify that changing a supplied name collection cannot change the schema or tuple mapping, and that merging preserves both input rows and the identity of nested payloads.
 
 ### R3 — Transform columns and dimensions
 
